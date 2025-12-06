@@ -12,3 +12,4 @@
 12:40 planned core business logic. starting initial implementation.
 - unclear: should the Order ID allow exactly 4 digits?
 - testing MCP server with client
+14:10 - 14:20 break
