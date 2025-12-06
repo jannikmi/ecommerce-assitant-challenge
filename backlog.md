@@ -30,6 +30,7 @@
 
 ## Requirements for Production
 
+- retry logic
 - staging concept: testing against a real but not production environment
 - revisiting the order state transitions. full test coverage. testing all possible transitions. clarifications from the domain experts needed.
 - refactor architecture to be scalable
@@ -60,6 +61,7 @@
 
 ## Improvements
 
+- support streaming responses
 - more capable and intelligent `find_order_by_product` (semantic search, RAG...)
 - identifying an order by a giving a rough order time
 - identifying an order by multiple products (currently only one supported)

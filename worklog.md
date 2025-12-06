@@ -13,3 +13,5 @@
 - unclear: should the Order ID allow exactly 4 digits?
 - testing MCP server with client
 14:10 - 14:20 break
+14:20 planning and implementing LLM interface
+- testing OpenAI API access

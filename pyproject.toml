@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "environs>=11.0.0",
     "fastapi>=0.123.10",
     "httpx>=0.28.1",
     "mcp[cli]>=1.23.1",
@@ -25,3 +26,6 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 pythonpath = ["."]
+markers = [
+    "integration: marks tests as integration tests (deselect with '-m \"not integration\"')",
+]

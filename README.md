@@ -9,6 +9,8 @@ Disclaimers:
 
 ## Design Decisions
 
+- using the environs library for ENV variables
+- using pydantic BaseSettings: separate BusinessSettings and LLMSettings
 - using FastAPI for defining the backend API endpoints
 - using pydantic for defining structured outputs
 - LLM interface class to switch different models
