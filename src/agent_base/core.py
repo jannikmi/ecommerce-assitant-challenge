@@ -1,0 +1,254 @@
+import json
+import logging
+from typing import Dict, Any, List, Optional
+from pydantic import BaseModel
+from dataclasses import dataclass, field
+
+from src.agent_base.spec import AgentSpec
+from src.agent_base.prompts import PromptTemplate
+from src.agent_base.tools import ToolRegistry
+from src.agent_base.exceptions import AgentBaseError, LLMError
+from src.agent_base.instrumentation import trace_execution, AgentLogger
+from src.state.memory import InMemoryStateStore, Message
+from src.inference.llm_interface import LLMInterface, LLMResponse
+
+logger = logging.getLogger(__name__)
+
+@dataclass
+class AgentResponse:
+    """Standard response from Agent."""
+    response_data: BaseModel
+    agent_name: str
+    tool_calls: List[Dict[str, Any]] = field(default_factory=list)
+
+class Agent:
+    """
+    Core Agent class responsible for executing tasks.
+    """
+    def __init__(self, spec: AgentSpec, llm: LLMInterface, tool_registry: ToolRegistry):
+        self.spec = spec
+        self.llm = llm
+        self.tool_registry = tool_registry
+        self.prompt_template = PromptTemplate(spec.prompt_template)
+        self.state_store = InMemoryStateStore()
+
+    async def run(
+        self, 
+        session_id: str, 
+        task_input: str, 
+        prompt_variables: Optional[Dict[str, Any]] = None
+    ) -> AgentResponse:
+        """
+        Executes the agent for a given task and session.
+        """
+        prompt_variables = prompt_variables or {}
+        
+        with trace_execution(f"agent_run_{self.spec.name}", session_id) as trace_id:
+            try:
+                # 1. Prepare Context and Tools
+                messages = await self._prepare_context(session_id, task_input, prompt_variables)
+                tools = await self._prepare_tools()
+
+                # 2. Execution Loop
+                loops = 0
+                all_tool_calls_log: List[Dict[str, Any]] = []
+                
+                while loops < self.spec.max_loops:
+                    loops += 1
+                    AgentLogger.log_event("llm_generation_start", {"loop": loops}, session_id)
+                    
+                    response: LLMResponse = await self.llm.generate_response(
+                        messages=messages,
+                        response_format=self.spec.response_model,
+                        tools=tools if tools else None,
+                        max_tokens=self.spec.model_config.get("max_tokens")
+                    )
+
+                    # Handle Tool Calls
+                    if response.tool_calls:
+                        await self._handle_tool_calls(
+                            session_id, messages, response, all_tool_calls_log
+                        )
+                        continue
+
+                    # Handle Final Structured Output
+                    if response.parsed:
+                        return self._handle_final_response(
+                            session_id, response, all_tool_calls_log
+                        )
+                    
+                    # Fallback validation
+                    self._validate_response_content(response)
+                    
+                    raise LLMError("LLM returned empty response.")
+
+                raise AgentBaseError(f"Max loops ({self.spec.max_loops}) exceeded.")
+
+            except Exception as e:
+                AgentLogger.log_error("agent_execution_failed", str(e), session_id)
+                raise
+
+    async def _prepare_context(
+        self, 
+        session_id: str, 
+        task_input: str, 
+        prompt_variables: Dict[str, Any]
+    ) -> List[Dict[str, Any]]:
+        """Prepares the message history and system prompt."""
+        # Render system prompt
+        system_prompt_content = self.prompt_template.render(prompt_variables)
+        
+        # Start with system prompt
+        messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt_content}]
+        
+        # Add existing history from state store
+        formatted_history = self.state_store.to_openai_format(session_id)
+        messages.extend(formatted_history)
+        
+        # Add current user message and store it
+        user_msg = Message(role="user", content=task_input)
+        self.state_store.append_message(session_id, user_msg)
+        messages.append({"role": "user", "content": task_input})
+        
+        return messages
+
+    async def _prepare_tools(self) -> List[Dict[str, Any]]:
+        """Retrieves enabled tools for the agent."""
+        if not self.spec.tools:
+            return []
+        
+        all_tools = await self.tool_registry.get_all_tools()
+        # Filter tools based on spec
+        return [t for t in all_tools if t["function"]["name"] in self.spec.tools]
+
+    async def _handle_tool_calls(
+        self,
+        session_id: str,
+        messages: List[Dict[str, Any]],
+        response: LLMResponse,
+        all_tool_calls_log: List[Dict[str, Any]]
+    ) -> None:
+        """Processes tool calls from LLM response, executes them, and updates history."""
+        if not response.tool_calls:
+            return
+
+        AgentLogger.log_event("tool_calls_generated", {"count": len(response.tool_calls)}, session_id)
+        
+        # 1. Append Assistant Message with Tool Calls
+        # Note: 'content' might be None for tool calls, but we pass it anyway
+        self._append_message(
+            session_id, messages, 
+            role="assistant", 
+            content=response.content, 
+            tool_calls=response.tool_calls
+        )
+        
+        # 2. Execute Each Tool
+        for tool_call in response.tool_calls:
+            tc_id = tool_call["id"]
+            func_name = tool_call["function"]["name"]
+            func_args_str = tool_call["function"]["arguments"]
+            
+            try:
+                func_args = json.loads(func_args_str)
+            except json.JSONDecodeError:
+                func_args = {} # Or handle error more gracefully
+
+            # Log attempt
+            tool_log_entry = {
+                "tool": func_name,
+                "input": func_args,
+                "id": tc_id
+            }
+            all_tool_calls_log.append(tool_log_entry)
+            
+            # Execute
+            result_str = await self._execute_single_tool(session_id, func_name, func_args, tool_log_entry)
+            
+            # 3. Append Tool Output Message
+            self._append_message(
+                session_id, messages,
+                role="tool",
+                content=result_str,
+                tool_call_id=tc_id
+            )
+
+    async def _execute_single_tool(
+        self, 
+        session_id: str, 
+        name: str, 
+        args: Dict[str, Any], 
+        log_entry: Dict[str, Any]
+    ) -> str:
+        """Executes a single tool and handles errors."""
+        try:
+            result = await self.tool_registry.execute_tool(name, args)
+            result_str = str(result)
+            log_entry["result"] = result
+            return result_str
+        except Exception as e:
+            error_msg = f"Error: {str(e)}"
+            AgentLogger.log_error("tool_execution_failed", str(e), session_id)
+            log_entry["error"] = str(e)
+            return error_msg
+
+    def _handle_final_response(
+        self,
+        session_id: str,
+        response: LLMResponse,
+        tool_calls_log: List[Dict[str, Any]]
+    ) -> AgentResponse:
+        """Processes the final structured output from the LLM."""
+        if not response.parsed:
+             raise LLMError("No parsed response available.")
+
+        AgentLogger.log_event("response_parsed_success", {}, session_id)
+        
+        # Serialize parsed model to JSON for history
+        final_content = response.parsed.model_dump_json()
+        
+        # Store final assistant message (only in state store, messages list is ephemeral for run)
+        self.state_store.append_message(session_id, Message(
+            role="assistant",
+            content=final_content
+        ))
+        
+        return AgentResponse(
+            response_data=response.parsed,
+            agent_name=self.spec.name,
+            tool_calls=tool_calls_log
+        )
+
+    def _validate_response_content(self, response: LLMResponse) -> None:
+        """Validates that we didn't get unstructured content when expecting structured."""
+        if response.content:
+            raise LLMError("Received unstructured content when structured output was expected.")
+
+    def _append_message(
+        self, 
+        session_id: str, 
+        messages: List[Dict[str, Any]], 
+        role: str, 
+        content: Optional[str] = None, 
+        tool_calls: Optional[List[Dict[str, Any]]] = None,
+        tool_call_id: Optional[str] = None
+    ) -> None:
+        """Helper to append message to both ephemeral list and persistent state store."""
+        # Update ephemeral list for LLM context
+        msg_dict: Dict[str, Any] = {"role": role}
+        if content is not None:
+            msg_dict["content"] = content
+        if tool_calls is not None:
+            msg_dict["tool_calls"] = tool_calls
+        if tool_call_id is not None:
+            msg_dict["tool_call_id"] = tool_call_id
+            
+        messages.append(msg_dict)
+        
+        # Update persistent state
+        self.state_store.append_message(session_id, Message(
+            role=role,
+            content=content or "",
+            tool_calls=tool_calls or [],
+            tool_call_id=tool_call_id
+        ))

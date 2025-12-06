@@ -2,11 +2,14 @@
 
 ## Core task
 
+
 - plan basic testing. development
+
 - containerisation: Dockerfile
 - microservice architecture: separating MCP servers, cache to be reused, 
 - docker-compose.yml to package and run the solution
 - readme: Clear instructions on how to build and run the system
+
 - multi-agent architecture: a primary orchestrator delegates tasks to specialized components. separate MCP clients
 
     - Order Tracking Policy:
@@ -21,6 +24,7 @@
 
 
 - architecture diagram
+- improve separation of concerns: pass message history to agent. make agent agnostic of the session cache logic.
 
 
 ## edge cases
@@ -47,6 +51,7 @@
 
 ## Code Maturity
 
+- config module for paths
 - MCP inspector. For swagger
 - pre-commit hooks (linting)
 - mypy typechecking (enforced via pre-commit hook)

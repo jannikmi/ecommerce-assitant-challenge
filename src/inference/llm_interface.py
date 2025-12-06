@@ -1,8 +1,17 @@
 """Abstract base class for LLM providers."""
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, List, Dict, Optional
+from dataclasses import dataclass
 from pydantic import BaseModel
+
+
+@dataclass
+class LLMResponse:
+    """Standard response from LLM."""
+    content: str | None = None
+    tool_calls: List[Dict[str, Any]] | None = None
+    parsed: BaseModel | None = None
 
 
 class LLMInterface(ABC):
@@ -19,7 +28,7 @@ class LLMInterface(ABC):
         response_format: type[BaseModel] | None = None,
         tools: list[dict] | None = None,
         max_tokens: int | None = None,
-    ) -> Any:
+    ) -> LLMResponse:
         """Generate a response from the LLM.
         
         Args:
@@ -32,11 +41,9 @@ class LLMInterface(ABC):
             max_tokens: Optional maximum number of tokens to generate in the response.
         
         Returns:
-            If response_format is provided, returns an instance of that Pydantic model.
-            Otherwise, returns the raw response from the LLM.
+            LLMResponse object containing content, tool_calls, and/or parsed model.
         
         Raises:
             Implementation-specific exceptions for API errors, network issues, etc.
         """
         pass
-

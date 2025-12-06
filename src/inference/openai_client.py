@@ -2,13 +2,13 @@
 
 import json
 import logging
-from typing import Any
+from typing import Any, List, Dict
 from pydantic import BaseModel
 from openai import AsyncOpenAI
 from openai import APIError, APIConnectionError, RateLimitError
 
 from src.settings.llm import LLMSettings
-from src.inference.llm_interface import LLMInterface
+from src.inference.llm_interface import LLMInterface, LLMResponse
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ class OpenAIClient(LLMInterface):
         response_format: type[BaseModel] | None = None,
         tools: list[dict] | None = None,
         max_tokens: int | None = None,
-    ) -> Any:
+    ) -> LLMResponse:
         """Generate a response from OpenAI's API.
         
         Args:
@@ -45,8 +45,7 @@ class OpenAIClient(LLMInterface):
             max_tokens: Optional maximum number of tokens to generate in the response.
         
         Returns:
-            If response_format is provided, returns an instance of that Pydantic model.
-            Otherwise, returns the raw response content string.
+            LLMResponse containing content, tool_calls, and/or parsed model.
         
         Raises:
             APIError: For API-related errors.
@@ -71,11 +70,19 @@ class OpenAIClient(LLMInterface):
             if response_format is not None:
                 # Convert Pydantic model to JSON schema
                 json_schema = response_format.model_json_schema(mode="serialization")
+                
+                # OpenAI requires 'name' in json_schema. Pydantic puts it in 'title' by default.
+                schema_name = json_schema.get("title", response_format.__name__)
+                
                 params["response_format"] = {
                     "type": "json_schema",
-                    "json_schema": json_schema,
+                    "json_schema": {
+                        "name": schema_name,
+                        "schema": json_schema,
+                        "strict": True
+                    }
                 }
-                logger.debug(f"Using structured output with schema: {json_schema.get('title', 'Unknown')}")
+                logger.debug(f"Using structured output with schema: {schema_name}")
 
             # Handle tool calling
             if tools is not None:
@@ -98,12 +105,29 @@ class OpenAIClient(LLMInterface):
 
             message = response.choices[0].message
             content = message.content
+            tool_calls = message.tool_calls
+            
+            result = LLMResponse(content=content)
 
-            if content is None:
-                raise ValueError("OpenAI API returned None content")
-
-            # Handle structured output parsing
-            if response_format is not None:
+            if tool_calls:
+                # Convert tool calls to dict format
+                result.tool_calls = [
+                    {
+                        "id": tc.id,
+                        "type": tc.type,
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments
+                        }
+                    }
+                    for tc in tool_calls
+                ]
+            
+            # If no tool calls and response_format requested, parse the content
+            if response_format is not None and not result.tool_calls:
+                if content is None:
+                     raise ValueError("OpenAI API returned None content for structured output")
+                
                 try:
                     # Parse JSON content into Pydantic model
                     if isinstance(content, str):
@@ -111,13 +135,12 @@ class OpenAIClient(LLMInterface):
                     else:
                         parsed_data = content
                     
-                    return response_format(**parsed_data)
+                    result.parsed = response_format(**parsed_data)
                 except (json.JSONDecodeError, ValueError, TypeError) as e:
                     logger.error(f"Failed to parse structured output: {e}, content: {content}")
                     raise ValueError(f"Failed to parse response into {response_format.__name__}: {e}") from e
 
-            # Return raw content for unstructured responses
-            return content
+            return result
 
         except APIError as e:
             logger.error(f"OpenAI API error: {e}")
@@ -131,4 +154,3 @@ class OpenAIClient(LLMInterface):
         except Exception as e:
             logger.error(f"Unexpected error in generate_response: {e}", exc_info=True)
             raise
-

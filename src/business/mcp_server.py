@@ -74,3 +74,6 @@ def get_user_orders_resource(user_id: str) -> List[Order]:
     db: Database = _get_db()
     user_orders = db.get_orders_by_user(input_data.user_id)
     return user_orders
+
+if __name__ == "__main__":
+    mcp.run()
