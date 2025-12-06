@@ -7,4 +7,8 @@
 - unclear: form the examples conversation it seems as if order cancelation and item return are the same. clarification with the domain experts needed. for now assuming they are equal
 - MCP for "mocking APIs"
 
-11:30 start ASK requirements clarification stage
+11:30 start ASK requirements clarification phase. created requirements.md
+11:40 start PLAN phase
+12:40 planned core business logic. starting initial implementation.
+- unclear: should the Order ID allow exactly 4 digits?
+- testing MCP server with client

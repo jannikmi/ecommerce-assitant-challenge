@@ -106,6 +106,7 @@ Example Response Payload:
 
 
 - use exlusively Python
+- use uv for dependency management
 - use FastAPI for the API
 - use async implementations wherever possible
 - use clear type annotations everywhere
