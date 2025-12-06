@@ -15,3 +15,16 @@
 14:10 - 14:20 break
 14:20 planning and implementing LLM interface
 - testing OpenAI API access
+15:00 planning and implementing custom agent framework
+16:10 planning and implementing order cancellation agent
+17:15 - 17:20 break
+17:20 testing and bugfixing order cancellation agent
+
+
+07.12:
+
+
+
+
+
+END Submission

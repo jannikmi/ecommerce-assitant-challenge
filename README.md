@@ -9,6 +9,9 @@ Disclaimers:
 
 ## Design Decisions
 
+- no hardcoded business logic in the prompts
+- handling the actual business logic must not be left to the probabilistic agent, but rather be handled by deterministic and well-tested code found in `src/business` check the existing code and change it if necessary
+- pydantic validators
 - using the environs library for ENV variables
 - using pydantic BaseSettings: separate BusinessSettings and LLMSettings
 - using FastAPI for defining the backend API endpoints

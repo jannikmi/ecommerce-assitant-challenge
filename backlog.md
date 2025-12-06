@@ -2,14 +2,15 @@
 
 ## Core task
 
-
-- plan basic testing. development
-
+- plan minimal scope. implement. test
 - containerisation: Dockerfile
-- microservice architecture: separating MCP servers, cache to be reused, 
 - docker-compose.yml to package and run the solution
+- microservice architecture: separating MCP servers, cache to be reused, 
 - readme: Clear instructions on how to build and run the system
 
+- ensure only orders of the user are accessible. guaranteed "client separation"
+- ToolRegistry.execute_tool error handling
+- simplify generate_response JSON schema additionalProperties handling
 - multi-agent architecture: a primary orchestrator delegates tasks to specialized components. separate MCP clients
 
     - Order Tracking Policy:
@@ -24,7 +25,8 @@
 
 
 - architecture diagram
-- improve separation of concerns: pass message history to agent. make agent agnostic of the session cache logic.
+- refactoring architecture. improve separation of concerns: pass message history to agent. make agent agnostic of the session cache logic.
+- revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
 
 
 ## edge cases
@@ -51,6 +53,9 @@
 
 ## Code Maturity
 
+- improve code quality: follow good practices. Zen of Python, DRY-principle, etc.
+- dedicated prompt versioning
+- improved naming, e.g. schemas.mcp_tools is too generic
 - config module for paths
 - MCP inspector. For swagger
 - pre-commit hooks (linting)
@@ -66,8 +71,12 @@
 
 ## Improvements
 
+- implementing workflows deterministically in code (instead of the prompts)
+- letting the agent know about the business rules in order to explain them to the user (e.g. expected order ID format)
+- support switching the target order within a session
 - support streaming responses
 - more capable and intelligent `find_order_by_product` (semantic search, RAG...)
+- self service functionality. listing the users existing orders
 - identifying an order by a giving a rough order time
 - identifying an order by multiple products (currently only one supported)
 - more advanced Retrieval-Augmented Generation (RAG) system using embeddings. Knowledge base for product knowledge

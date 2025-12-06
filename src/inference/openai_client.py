@@ -74,6 +74,88 @@ class OpenAIClient(LLMInterface):
                 # OpenAI requires 'name' in json_schema. Pydantic puts it in 'title' by default.
                 schema_name = json_schema.get("title", response_format.__name__)
                 
+                # OpenAI requires additionalProperties: false for all object schemas
+                # Recursively add additionalProperties: false to all object definitions
+                def add_additional_properties_false(schema: dict) -> dict:
+                    """Recursively add additionalProperties: false to all object schemas."""
+                    if not isinstance(schema, dict):
+                        return schema
+                    
+                    # Create a copy to avoid modifying while iterating
+                    result = schema.copy()
+                    
+                    # Add additionalProperties: false to object types
+                    # Always set to false, even if it already exists (OpenAI requirement)
+                    if result.get("type") == "object":
+                        result["additionalProperties"] = False
+                    
+                    # Process allOf, anyOf, oneOf arrays - these are critical for Optional types
+                    for union_key in ["allOf", "anyOf", "oneOf"]:
+                        if union_key in result:
+                            result[union_key] = [
+                                add_additional_properties_false(item) if isinstance(item, dict) else item
+                                for item in result[union_key]
+                            ]
+                    
+                    # Process properties
+                    if "properties" in result:
+                        processed_props = {}
+                        for prop_key, prop_value in result["properties"].items():
+                            if isinstance(prop_value, dict):
+                                processed_props[prop_key] = add_additional_properties_false(prop_value)
+                            else:
+                                processed_props[prop_key] = prop_value
+                        result["properties"] = processed_props
+                    
+                    # Process items (for arrays)
+                    if "items" in result:
+                        if isinstance(result["items"], dict):
+                            result["items"] = add_additional_properties_false(result["items"])
+                        elif isinstance(result["items"], list):
+                            result["items"] = [
+                                add_additional_properties_false(item) if isinstance(item, dict) else item
+                                for item in result["items"]
+                            ]
+                    
+                    # Process definitions (for nested models)
+                    if "definitions" in result:
+                        processed_defs = {}
+                        for def_key, def_value in result["definitions"].items():
+                            if isinstance(def_value, dict):
+                                processed_defs[def_key] = add_additional_properties_false(def_value)
+                            else:
+                                processed_defs[def_key] = def_value
+                        result["definitions"] = processed_defs
+                    
+                    # Recursively process all other dict values that we haven't processed yet
+                    processed_keys = {"type", "properties", "items", "definitions", "allOf", "anyOf", "oneOf", "additionalProperties", "$ref", "title", "description"}
+                    for key, value in result.items():
+                        if key not in processed_keys:
+                            if isinstance(value, dict):
+                                result[key] = add_additional_properties_false(value)
+                            elif isinstance(value, list):
+                                result[key] = [
+                                    add_additional_properties_false(item) if isinstance(item, dict) else item
+                                    for item in value
+                                ]
+                    
+                    return result
+                
+                json_schema = add_additional_properties_false(json_schema)
+                
+                # OpenAI strict mode requires 'required' to include all property keys
+                # Add all properties to required array if it doesn't exist or is incomplete
+                if "properties" in json_schema:
+                    all_property_keys = set(json_schema["properties"].keys())
+                    if "required" not in json_schema:
+                        json_schema["required"] = list(all_property_keys)
+                    else:
+                        # Ensure all properties are in required array
+                        existing_required = set(json_schema["required"])
+                        missing_required = all_property_keys - existing_required
+                        if missing_required:
+                            json_schema["required"].extend(sorted(missing_required))
+                
                 params["response_format"] = {
                     "type": "json_schema",
                     "json_schema": {
