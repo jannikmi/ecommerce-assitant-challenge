@@ -25,7 +25,7 @@
 
 
 - architecture diagram
-- refactoring architecture. improve separation of concerns: pass message history to agent. make agent agnostic of the session cache logic.
+- refactoring architecture. improve separation of concerns: session middleware. pass message history to agent. make agent agnostic of the session cache logic.
 - revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
 
 

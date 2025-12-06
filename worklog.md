@@ -19,6 +19,9 @@
 16:10 planning and implementing order cancellation agent
 17:15 - 17:20 break
 17:20 testing and bugfixing order cancellation agent
+17:40 break
+17:55 planning, implementing, testing the API
+18: end of day
 
 
 07.12:
