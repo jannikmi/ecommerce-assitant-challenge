@@ -35,7 +35,9 @@ working time:
 10:30 - 10:45 15m break
 10:45 separating MCP into component. refactoring codebase
 12:10 debugging MCP container connectivity. streamable HTTP transport
-13:30 break
+13:30 14:20 50m break
+14:20 continue debugging MCP server
+15:10 introduce order identificaton agent
 
 
 

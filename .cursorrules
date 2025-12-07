@@ -42,6 +42,7 @@
 - No third-party agent libraries (build from scratch)
 - Structured outputs with Pydantic
 - Use OpenAI structured output and tool calling
+- **Structured Output Design Principle:** All critical functionality must be distinguishable in structured output - design schemas to capture all testable behaviors and decisions (see Testing section for rationale)
 
 **Prompting Instructions:**
 
@@ -469,6 +470,11 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
 - Use fixtures for setup/teardown
 - **Parameterize with `@pytest.mark.parametrize` wherever possible** - shows systematic thinking
 - Mock external dependencies (LLM, MCP, databases)
+- **LLM and Agent Testing Rationale:**
+  - Real LLM calls can be flaky (non-deterministic responses)
+  - **For testing functionality, always rely on structured output only** - no pattern matching on natural language responses
+  - Test structured outputs (Pydantic models, JSON schemas) rather than free-form text
+  - This ensures tests are reliable and not dependent on LLM response wording
 - **Test ALL edge cases** - this is explicitly evaluated:
   - Invalid inputs (wrong format, None, empty)
   - Boundary conditions (exactly 24 hours, just before/after)

@@ -41,7 +41,7 @@
 - connection to actual stateful databases (orders, products, status ...)
 - connecting to the actual business processes: order cancellation, refund, shipping...
 - unit tests. test coverage
-- evaluation. test differen multi turn conversation scenarios. automated scoring LLM as a judge
+- evaluation: proper evaluation suite instead of "LLM unit tests". test different multi turn conversation scenarios. automated scoring LLM as a judge
 - guardrailing and evaluation thereof
 - full observability
 - performance monitoring, tests, health checks
@@ -51,6 +51,7 @@
 
 ## Code Maturity
 
+- add multiple Makefile files for useful commands (for every component): docker build, running tests, ...
 - flexibility: mount and load the settings files from outside the container image. (or use ENV variables)
 - improve code quality: follow good practices. Zen of Python, DRY-principle, etc.
 - constants instead of "magic strings"
