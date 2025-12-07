@@ -46,7 +46,12 @@ working time:
 18:00 adding orchestrator agent
 18:35 - 19:10 35m break
 19:10 refactoring, bugfixing
-20 05 break
+20:05 - 20:20 break
+20:20 
+22:00 22:30 break
+22:30 architecture diagram
+22:40 23:00 break
+
 
 breaks: 
 working time: 

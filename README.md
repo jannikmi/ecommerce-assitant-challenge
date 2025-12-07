@@ -6,6 +6,19 @@ Disclaimers:
 - the current state of the code is NOT production-ready. see `backlog.md` for remaining todos
 - the content of this repository has been created with the help of coding agents
 
+## Architecture
+
+![Architecture Diagram](ARCHITECTURE.svg)
+
+For a comprehensive overview of the system architecture, including component interactions, data flows, and design decisions, see **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+
+The architecture diagram shows:
+- Multi-agent system with OrchestratorAgent and specialized agents
+- MCP-based business logic layer
+- State management for multi-turn conversations
+- Tool coordination and workflow enforcement
+- LLM abstraction for easy provider switching
+
 ## Priorisation Rationale
 
 - Reach a working E2E prototype as early as possible with minimal scope.

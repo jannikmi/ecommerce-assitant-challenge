@@ -1,4 +1,4 @@
-.PHONY: help test test-api test-mcp test-root install install-api install-mcp clean clean-api clean-mcp docker-build docker-up docker-down docker-logs lint format demo
+.PHONY: help test test-api test-mcp test-root install install-api install-mcp clean clean-api clean-mcp docker-build docker-up docker-down docker-logs lint format demo render-diagram
 
 # Default target
 help:
@@ -18,6 +18,7 @@ help:
 	@echo "  make demo          - Run demo conversation script (starts system, runs conversation, stops system)"
 	@echo "  make lint          - Run linting on all components"
 	@echo "  make format        - Format code in all components"
+	@echo "  make render-diagram - Render architecture diagram to SVG and PNG"
 
 # Test commands
 test: test-root test-api test-mcp
@@ -93,4 +94,10 @@ format:
 	@echo "Formatting code in all components..."
 	@$(MAKE) -C ecommerce-assistant-api format || true
 	@$(MAKE) -C ecommerce-business-mcp format || true
+
+# Render architecture diagram
+render-diagram:
+	@echo "Rendering architecture diagram..."
+	@uv run python scripts/render_diagram_simple.py
+	@echo "✓ Architecture diagram rendered to ARCHITECTURE.svg and ARCHITECTURE.png"
 
