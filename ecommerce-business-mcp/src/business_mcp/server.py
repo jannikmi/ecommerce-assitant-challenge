@@ -38,9 +38,9 @@ See MCP_SERVER_ARCHITECTURE.md for detailed documentation.
 # FastMCP is part of the official SDK: https://github.com/modelcontextprotocol/python-sdk
 from mcp.server.fastmcp import FastMCP, Context
 from mcp.server.transport_security import TransportSecuritySettings, TransportSecurityMiddleware
-from business_mcp import orders
+from business_mcp import orders, products
 from shared.schemas.order import Order
-from shared.schemas.mcp_tools import CancelOrderInput, CancelOrderResponse, FindOrderByProductInput, GetOrderResourceInput, GetUserOrdersResourceInput, GetOrderTrackingResourceInput, OrderTracking
+from shared.schemas.mcp_tools import CancelOrderInput, CancelOrderResponse, FindOrderByProductInput, GetOrderResourceInput, GetUserOrdersResourceInput, GetOrderTrackingResourceInput, OrderTracking, GetProductInfoInput, GetProductInfoResponse
 from business_mcp.mock_db import Database
 from shared.schemas.context import AppContext
 from contextlib import asynccontextmanager
@@ -209,6 +209,34 @@ def find_order_by_product(input: FindOrderByProductInput) -> Optional[Order]:
     # Access database from lifespan context
     db: Database = _get_db()
     return orders.find_order_by_product(db, input.user_id, input.product_name)
+
+@mcp.tool()
+def get_product_info(input: GetProductInfoInput) -> GetProductInfoResponse:
+    """
+    Retrieves product information using fuzzy matching on product names.
+    
+    This tool searches through product information files and uses fuzzy string matching
+    to find the most relevant products based on the user's query. It returns the
+    concatenated content from the top k matching product files along with metadata
+    about which files matched and their similarity scores.
+    
+    The fuzzy matching threshold is set lower (60%) than order matching to allow
+    for more flexible product queries. This tool is useful for answering product-related
+    questions and providing product information to users.
+    
+    :param input: A Pydantic model containing product_query and top_k.
+    :return: A GetProductInfoResponse model with product information, matched files, and scores.
+    """
+    product_information, matched_files, match_scores = products.get_product_info(
+        input.product_query, 
+        input.top_k
+    )
+    
+    return GetProductInfoResponse(
+        product_information=product_information,
+        matched_files=matched_files,
+        match_scores=match_scores
+    )
 
 @mcp.resource("orders://{user_id}/{order_id}")
 def get_order_resource(user_id: str, order_id: str) -> Order | None:

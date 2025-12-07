@@ -1,0 +1,64 @@
+Gaming Mouse (PROD-D)
+
+Price: $50.00
+
+Description:
+High-performance optical gaming mouse designed for competitive gaming. Features precision tracking, customizable DPI settings, and ergonomic design for extended gaming sessions.
+
+Key Features:
+- High-precision optical sensor with up to 12,000 DPI
+- 7 programmable buttons with macro support
+- Ergonomic right-handed design with textured grip
+- RGB lighting with customizable colors and effects
+- Ultra-lightweight design (80g) for faster movements
+- Braided cable for durability
+- On-board memory stores settings across different computers
+- Compatible with Windows and macOS
+
+Technical Specifications:
+- Sensor: Optical (PixArt PAW3360 equivalent)
+- DPI Range: 200 - 12,000 DPI (adjustable in 50 DPI increments)
+- Polling Rate: 1000Hz (1ms response time)
+- Acceleration: Up to 40G
+- Speed: Up to 250 IPS (inches per second)
+- Buttons: 7 programmable buttons (left, right, scroll wheel click, 2 side buttons, 2 DPI adjustment buttons)
+- Connection: Wired USB-A
+- Cable Length: 6 feet braided cable
+- Dimensions: 4.7 x 2.6 x 1.6 inches
+- Weight: 80g
+- Lift-off Distance: Adjustable (1-3mm)
+
+Compatibility:
+- Windows 10/11
+- macOS 10.12 or later
+- Linux (basic functionality, software may not be available)
+- Gaming consoles (limited functionality)
+
+Common Questions:
+Q: Is this mouse good for FPS games?
+A: Yes, the high DPI sensor and lightweight design make it excellent for FPS gaming. Many competitive gamers use similar mice.
+
+Q: Can I adjust the DPI on the fly?
+A: Yes, there are two DPI adjustment buttons that allow you to cycle through preset DPI levels. You can customize these presets in the software.
+
+Q: How many macro profiles can I save?
+A: The mouse has on-board memory for up to 5 profiles. Each profile can store different button assignments and DPI settings.
+
+Q: Is it comfortable for small hands?
+A: The mouse is medium-sized. For smaller hands, we recommend trying the compact version. For larger hands, this size should be comfortable.
+
+Q: Can I use it without the software?
+A: Yes, the mouse works plug-and-play. However, to customize buttons, DPI, and RGB lighting, you'll need to install the companion software.
+
+Warranty and Support:
+- 1-year manufacturer warranty
+- 30-day money-back guarantee
+- Free software updates
+- Customer support via email and live chat
+
+Shipping and Availability:
+- Usually ships within 1-2 business days
+- Available in Black
+- Free standard shipping (3-5 business days)
+- Express shipping available (1-2 business days) for additional fee
+

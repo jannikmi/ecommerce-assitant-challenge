@@ -1,0 +1,59 @@
+USB-C Charger (PROD-B)
+
+Price: $15.00
+
+Description:
+Compact and powerful USB-C wall charger with fast charging capability. Designed for modern devices including smartphones, tablets, and laptops that support USB-C Power Delivery.
+
+Key Features:
+- USB-C Power Delivery (PD) 3.0 support for fast charging
+- 30W output power for rapid device charging
+- Compact, travel-friendly design
+- Smart charging technology automatically adjusts power output based on device requirements
+- Over-voltage and over-current protection for device safety
+- Compatible with all USB-C devices
+- Includes detachable USB-C to USB-C cable (6 feet)
+
+Technical Specifications:
+- Input: 100-240V AC (50/60Hz) - works worldwide
+- Output: 5V/3A, 9V/3A, 12V/2.5A, 15V/2A, 20V/1.5A (30W max)
+- Connector: USB-C
+- Dimensions: 2.5 x 2.5 x 1.2 inches
+- Weight: 2.5 oz
+- Cable Length: 6 feet (included)
+- Certification: UL, CE, FCC certified
+
+Compatibility:
+- All USB-C enabled devices (phones, tablets, laptops)
+- iPhone 12 and later (with USB-C cable)
+- Samsung Galaxy series
+- Google Pixel series
+- MacBook Air, MacBook Pro (2016 and later)
+- iPad Pro (2018 and later)
+- Nintendo Switch
+
+Common Questions:
+Q: How fast does it charge?
+A: It can charge most smartphones to 50% in about 30 minutes, depending on the device and battery capacity.
+
+Q: Can I use this with older devices?
+A: Yes, with a USB-C to USB-A adapter. However, fast charging speeds require USB-C Power Delivery support.
+
+Q: Is it safe to leave plugged in overnight?
+A: Yes, the charger includes safety features that stop charging when your device is fully charged, preventing overcharging.
+
+Q: Does it work internationally?
+A: Yes, it accepts input voltages from 100-240V, so it works worldwide. You may need a plug adapter for different countries.
+
+Warranty and Support:
+- 18-month manufacturer warranty
+- 30-day money-back guarantee
+- Free replacement if damaged within warranty period
+- Free shipping on all orders
+
+Shipping and Availability:
+- In stock and ships within 1 business day
+- Available in White and Black
+- Free standard shipping (3-5 business days)
+- Express shipping available (1-2 business days) for additional fee
+

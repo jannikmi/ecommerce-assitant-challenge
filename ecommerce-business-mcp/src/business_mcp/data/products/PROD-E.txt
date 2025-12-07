@@ -1,0 +1,71 @@
+Smart Watch (PROD-E)
+
+Price: $199.99
+
+Description:
+Feature-rich smartwatch with fitness tracking, notifications, and health monitoring. Combines style and functionality with a vibrant display and comprehensive health metrics.
+
+Key Features:
+- 1.4-inch AMOLED color touchscreen display
+- Heart rate monitoring with 24/7 tracking
+- Sleep tracking and analysis
+- Built-in GPS for outdoor activities
+- Water resistance (5ATM - suitable for swimming)
+- Battery life: Up to 7 days on a single charge
+- 50+ sports modes including running, cycling, swimming, yoga
+- Smart notifications (calls, texts, apps)
+- Music control and storage (4GB internal storage)
+- Always-on display option
+- Wireless charging
+
+Technical Specifications:
+- Display: 1.4-inch AMOLED, 454 x 454 pixels
+- Battery: 420mAh lithium-ion battery (7 days typical use)
+- Sensors: Heart rate, accelerometer, gyroscope, compass, GPS, ambient light
+- Connectivity: Bluetooth 5.0, Wi-Fi
+- Storage: 4GB internal storage
+- Water Resistance: 5ATM (50 meters / 165 feet)
+- Dimensions: 46 x 46 x 11.5 mm
+- Weight: 45g (without band)
+- Band Size: 20mm width, adjustable (fits wrists 140-210mm)
+- Charging: Wireless charging pad included
+
+Compatibility:
+- iOS 12 or later (iPhone 6s and later)
+- Android 6.0 or later
+- Requires companion app (iOS App Store / Google Play)
+- Works with Apple Health and Google Fit
+
+Common Questions:
+Q: How accurate is the heart rate monitor?
+A: The heart rate sensor uses advanced PPG (photoplethysmography) technology and is generally accurate for most activities. For medical-grade accuracy, use a chest strap during intense workouts.
+
+Q: Can I make calls from the watch?
+A: The watch can receive calls and notifications, but you cannot make calls directly. You can answer calls on your connected phone through the watch.
+
+Q: Is it waterproof?
+A: Yes, it's water-resistant to 5ATM (50 meters), so you can swim, shower, and do water activities with it. However, avoid using it in hot water or saunas.
+
+Q: How long does the battery last with GPS active?
+A: With continuous GPS use, battery life is approximately 15-20 hours. For typical daily use (notifications, heart rate, sleep tracking), expect 5-7 days.
+
+Q: Can I listen to music without my phone?
+A: Yes, with 4GB of internal storage, you can download and store music directly on the watch. You'll need Bluetooth headphones to listen.
+
+Q: Does it track sleep automatically?
+A: Yes, the watch automatically detects when you're sleeping and tracks sleep stages (light, deep, REM). You can view detailed sleep analysis in the companion app.
+
+Warranty and Support:
+- 1-year manufacturer warranty
+- 30-day money-back guarantee
+- Free software updates
+- 24/7 customer support via email, phone, or live chat
+- Free band replacement within first 90 days
+
+Shipping and Availability:
+- Usually ships within 2-3 business days
+- Available in Black, Silver, and Rose Gold
+- Band options: Silicone (included), Leather, Metal (sold separately)
+- Free standard shipping (5-7 business days)
+- Express shipping available (2-3 business days) for additional fee
+

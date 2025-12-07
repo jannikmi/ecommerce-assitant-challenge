@@ -1,0 +1,62 @@
+Ergonomic Keyboard (PROD-C)
+
+Price: $75.00
+
+Description:
+Mechanical ergonomic keyboard designed for comfort during long typing sessions. Features a split design and customizable key switches to reduce wrist strain and improve typing posture.
+
+Key Features:
+- Split, ergonomic design reduces wrist and shoulder strain
+- Mechanical switches (Cherry MX Brown equivalent) with customizable options
+- Fully programmable keys with macro support
+- Wrist rest included for added comfort
+- Backlit keys with adjustable brightness (RGB lighting)
+- USB-C connection with detachable cable
+- Durable construction with aluminum frame
+- Compatible with Windows, macOS, and Linux
+
+Technical Specifications:
+- Layout: Split ergonomic design, 104 keys (US layout)
+- Switch Type: Mechanical (Brown switch equivalent - tactile, non-clicky)
+- Keycap Material: Double-shot PBT keycaps
+- Connection: USB-C wired (6-foot detachable cable)
+- Dimensions: 17.5 x 7.5 x 1.5 inches (split configuration)
+- Weight: 2.2 lbs
+- Polling Rate: 1000Hz (1ms response time)
+- Lighting: RGB backlighting with per-key customization
+- Key Rollover: Full N-key rollover
+
+Compatibility:
+- Windows 10/11
+- macOS 10.12 or later
+- Linux (Ubuntu, Fedora, etc.)
+- Works with gaming consoles via USB adapter (not included)
+
+Common Questions:
+Q: Is it loud like mechanical keyboards?
+A: The Brown switches are tactile but relatively quiet compared to Blue switches. They provide feedback without the loud clicking sound.
+
+Q: Can I customize the key layout?
+A: Yes, the keyboard comes with software that allows full key remapping and macro programming.
+
+Q: Does it help with wrist pain?
+A: The split ergonomic design helps maintain a more natural hand position, which can reduce wrist and shoulder strain. Many users report less discomfort during long typing sessions.
+
+Q: Can I use it wirelessly?
+A: No, this model is wired only. A wireless version may be available in the future.
+
+Q: How durable is it?
+A: The mechanical switches are rated for 50 million keystrokes. The aluminum frame and PBT keycaps are designed to last for years of heavy use.
+
+Warranty and Support:
+- 2-year manufacturer warranty
+- 30-day money-back guarantee
+- Free software updates
+- Customer support via email and live chat
+
+Shipping and Availability:
+- Usually ships within 2-3 business days
+- Available in Black and White
+- Free standard shipping (5-7 business days)
+- Express shipping available (2-3 business days) for additional fee
+

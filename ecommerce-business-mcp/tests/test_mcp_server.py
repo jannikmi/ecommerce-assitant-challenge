@@ -216,3 +216,147 @@ async def test_get_order_tracking_resource(client_session: ClientSession, user_i
             # FastMCP (official SDK) serializes None as "null" in JSON
             assert result.contents[0].text == "null" or result.contents[0].text == ""
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "product_query, top_k, expected_min_matches, expected_filename, expected_keywords",
+    [
+        ("wireless headphones", 3, 1, "PROD-A.txt", ["Wireless Headphones", "PROD-A", "99.99"]),
+        ("headphones", 3, 1, "PROD-A.txt", ["Wireless Headphones", "Bluetooth"]),
+        ("wireless headfones", 3, 1, "PROD-A.txt", ["Wireless Headphones"]),  # Fuzzy match with typo
+        ("usb charger", 3, 1, "PROD-B.txt", ["USB-C Charger", "PROD-B", "15.00"]),
+        ("usb-c charger", 3, 1, "PROD-B.txt", ["USB-C Charger", "Power Delivery"]),
+        ("keyboard", 3, 1, "PROD-C.txt", ["Ergonomic Keyboard", "PROD-C", "75.00"]),
+        ("ergonomic", 3, 1, "PROD-C.txt", ["Ergonomic Keyboard"]),
+        ("gaming mouse", 3, 1, "PROD-D.txt", ["Gaming Mouse", "PROD-D", "50.00"]),
+        ("smart watch", 3, 1, "PROD-E.txt", ["Smart Watch", "PROD-E", "199.99"]),
+        ("laptop stand", 3, 1, "PROD-F.txt", ["Laptop Stand", "PROD-F", "30.00"]),
+        # Note: Single words like "mouse", "watch", "stand" may not match well
+        # with fuzzy matching threshold of 60% as they compare against full product names
+    ],
+)
+async def test_get_product_info_tool(client_session: ClientSession, product_query, top_k,
+                                     expected_min_matches, expected_filename, expected_keywords):
+    """Test the get_product_info tool via MCP client."""
+    # Call the tool through MCP client
+    # FastMCP (official SDK) with json_response=True - the function signature is: get_product_info(input: GetProductInfoInput)
+    # The parameter is named "input", so we pass {"input": {"product_query": product_query, "top_k": top_k}}
+    result = await client_session.call_tool("get_product_info", {
+        "input": {
+            "product_query": product_query,
+            "top_k": top_k
+        }
+    })
+    
+    # Verify response structure
+    assert len(result.content) > 0
+    assert isinstance(result.content[0], TextContent)
+    
+    # Parse JSON response
+    response_text = result.content[0].text.strip()
+    assert response_text, f"Response text is empty. Full result: {result}"
+    response_data = json.loads(response_text)
+    
+    # Verify response structure
+    assert "product_information" in response_data
+    assert "matched_files" in response_data
+    assert "match_scores" in response_data
+    
+    # Verify we got at least the expected number of matches
+    assert len(response_data["matched_files"]) >= expected_min_matches
+    
+    # Verify expected filename is in the matches
+    assert expected_filename in response_data["matched_files"]
+    
+    # Verify product information contains expected keywords
+    product_info_lower = response_data["product_information"].lower()
+    for keyword in expected_keywords:
+        assert keyword.lower() in product_info_lower, f"Expected keyword '{keyword}' not found in product info"
+    
+    # Verify match_scores has same length as matched_files
+    assert len(response_data["match_scores"]) == len(response_data["matched_files"])
+    
+    # Verify scores are in descending order
+    if len(response_data["match_scores"]) > 1:
+        scores = response_data["match_scores"]
+        assert scores == sorted(scores, reverse=True), "Scores should be in descending order"
+    
+    # Verify all scores are non-negative and reasonable (0-100)
+    for score in response_data["match_scores"]:
+        assert 0 <= score <= 100, f"Score {score} should be between 0 and 100"
+
+
+@pytest.mark.asyncio
+async def test_get_product_info_tool_no_matches(client_session: ClientSession):
+    """Test the get_product_info tool with a query that has no matches."""
+    result = await client_session.call_tool("get_product_info", {
+        "input": {
+            "product_query": "nonexistent product xyz 12345",
+            "top_k": 3
+        }
+    })
+    
+    # Verify response structure
+    assert len(result.content) > 0
+    response_text = result.content[0].text.strip()
+    response_data = json.loads(response_text)
+    
+    # Should return empty results
+    assert response_data["product_information"] == ""
+    assert response_data["matched_files"] == []
+    assert response_data["match_scores"] == []
+
+
+@pytest.mark.asyncio
+async def test_get_product_info_tool_top_k_limit(client_session: ClientSession):
+    """Test that top_k parameter limits the number of results."""
+    result = await client_session.call_tool("get_product_info", {
+        "input": {
+            "product_query": "device",
+            "top_k": 2
+        }
+    })
+    
+    # Verify response structure
+    assert len(result.content) > 0
+    response_text = result.content[0].text.strip()
+    response_data = json.loads(response_text)
+    
+    # Should not exceed top_k
+    assert len(response_data["matched_files"]) <= 2
+    assert len(response_data["match_scores"]) <= 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "product_query",
+    [
+        "wireless headphones",
+        "usb-c charger",
+        "ergonomic keyboard",
+        "gaming mouse",
+        "smart watch",
+        "laptop stand",
+    ],
+)
+async def test_get_product_info_tool_all_products(client_session: ClientSession, product_query):
+    """Test that all expected products can be retrieved via the tool."""
+    result = await client_session.call_tool("get_product_info", {
+        "input": {
+            "product_query": product_query,
+            "top_k": 1
+        }
+    })
+    
+    # Verify response structure
+    assert len(result.content) > 0
+    response_text = result.content[0].text.strip()
+    response_data = json.loads(response_text)
+    
+    # Should find at least one match
+    assert len(response_data["matched_files"]) >= 1
+    assert len(response_data["product_information"]) > 0
+    
+    # Verify product information format includes separators
+    assert "--- Product:" in response_data["product_information"] or "PROD-" in response_data["product_information"]
+

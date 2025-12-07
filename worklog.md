@@ -38,7 +38,7 @@ working time:
 13:30 14:20 50m break
 14:20 continue debugging MCP server
 15:10 introduce order identificaton agent
-
-
+16:50 - 16:55 5m break
+16:55 get product info MCP tool
 
 END Submission
