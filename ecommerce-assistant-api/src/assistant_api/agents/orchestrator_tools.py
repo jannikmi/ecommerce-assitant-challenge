@@ -228,10 +228,12 @@ async def trigger_order_cancellation(
         
     except Exception as e:
         logger.error(f"Order cancellation failed with exception: {e} (session_id={session_id}, order_id={order_id})", exc_info=True)
+        # Return user-friendly error message without exposing internal error details
         result = {
             "status": "error",
-            "message": f"Failed to cancel order: {str(e)}",
-            "order_id": order_id
+            "message": "I encountered an issue while processing your cancellation request. Please try again.",
+            "order_id": order_id,
+            "error_code": "cancellation_failed"
         }
         _add_handover_to_result(result, handover_chain, nested_tool_calls)
         return json.dumps(result)
@@ -338,10 +340,12 @@ async def get_order_tracking(
         
     except Exception as e:
         logger.error(f"Failed to retrieve tracking information: {e} (session_id={session_id}, order_id={order_id})", exc_info=True)
+        # Return user-friendly error message without exposing internal error details
         result = {
             "status": "error",
-            "message": f"Failed to retrieve tracking information: {str(e)}",
-            "order_id": order_id
+            "message": "I encountered an issue while retrieving tracking information. Please try again.",
+            "order_id": order_id,
+            "error_code": "tracking_retrieval_failed"
         }
         _add_handover_to_result(result, handover_chain, nested_tool_calls)
         return json.dumps(result)
@@ -377,5 +381,6 @@ async def get_product_information(
         
     except Exception as e:
         logger.error(f"Failed to query product information: {e}", exc_info=True)
-        return f"I apologize, but I encountered an error while retrieving product information: {str(e)}"
+        # Return user-friendly error message without exposing internal error details
+        return "I apologize, but I encountered an issue while retrieving product information. Please try again."
 

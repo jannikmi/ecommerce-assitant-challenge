@@ -356,17 +356,29 @@ class Agent:
         args: Dict[str, Any], 
         log_entry: Dict[str, Any]
     ) -> str:
-        """Executes a single tool and handles errors."""
+        """Executes a single tool and handles errors.
+        
+        Args:
+            session_id: Session ID for logging
+            name: Tool name to execute
+            args: Tool arguments
+            log_entry: Log entry dictionary to update with results/errors
+            
+        Returns:
+            Tool result as string, or user-friendly error message if execution fails
+        """
         try:
             result = await self.tool_registry.execute_tool(name, args)
             result_str = str(result)
             log_entry["result"] = result
             return result_str
         except Exception as e:
-            error_msg = f"Error: {str(e)}"
+            # Log full error details internally for debugging
             AgentLogger.log_error("tool_execution_failed", str(e), session_id)
             log_entry["error"] = str(e)
-            return error_msg
+            # Return generic error message to avoid exposing internal error details
+            # The LLM will process this and convert it to a user-friendly response
+            return "An error occurred while executing the tool. Please try again."
 
     def _handle_final_response(
         self,

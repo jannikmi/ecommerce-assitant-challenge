@@ -1,5 +1,6 @@
 from shared.schemas.order import Order
 from shared.schemas.mcp_tools import CancelOrderResponse, OrderTracking
+from shared.schemas.constants import OrderStatus
 from business_mcp.mock_db import Database
 from business_mcp.settings import BusinessSettings
 from datetime import datetime, timedelta
@@ -16,8 +17,15 @@ def is_order_cancellable(order: Order, current_time: datetime) -> bool:
     An order can be cancelled if:
     1. Its status is 'pending'.
     2. It was placed within the cancellation window (e.g., 24 hours).
+    
+    Args:
+        order: Order to check
+        current_time: Current datetime for comparison
+        
+    Returns:
+        True if order can be cancelled, False otherwise
     """
-    if order.status != "pending":
+    if order.status != OrderStatus.PENDING:
         return False
 
     settings = BusinessSettings()
@@ -48,8 +56,8 @@ def cancel_order(db: Database, order_id: str) -> CancelOrderResponse:
         hours_since_order = time_since_order.total_seconds() / 3600
         
         reasons = []
-        if order.status != "pending":
-            reasons.append(f"the order status is '{order.status}' and only 'pending' orders can be cancelled")
+        if order.status != OrderStatus.PENDING:
+            reasons.append(f"the order status is '{order.status}' and only '{OrderStatus.PENDING}' orders can be cancelled")
         
         if time_since_order > timedelta(hours=cancellation_window_hours):
             reasons.append(f"the order was placed {hours_since_order:.1f} hours ago, but orders can only be cancelled within {cancellation_window_hours} hours of placement")
@@ -61,7 +69,7 @@ def cancel_order(db: Database, order_id: str) -> CancelOrderResponse:
             error_code="order_not_cancellable"
         )
 
-    db.update_order_status(order_id, "cancelled")
+    db.update_order_status(order_id, OrderStatus.CANCELLED)
     return CancelOrderResponse(
         status="success",
         message=f"Order {order_id} has been cancelled."
@@ -126,10 +134,10 @@ def get_order_tracking(db: Database, user_id: str, order_id: str) -> Optional[Or
     
     # Map order status to shipping status
     status_mapping = {
-        "pending": "pending",
-        "shipped": "in_transit",
-        "delivered": "delivered",
-        "cancelled": "cancelled",
+        OrderStatus.PENDING: "pending",
+        OrderStatus.SHIPPED: "in_transit",
+        OrderStatus.DELIVERED: "delivered",
+        OrderStatus.CANCELLED: "cancelled",
     }
     shipping_status = status_mapping.get(order.status, "pending")
     
