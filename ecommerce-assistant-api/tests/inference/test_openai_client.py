@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from openai import APIError, APIConnectionError, RateLimitError
 
 from assistant_api.inference.openai_client import OpenAIClient
+from assistant_api.inference.llm_interface import LLMResponse
 from assistant_api.settings.llm import LLMSettings
 
 
@@ -41,6 +42,7 @@ async def test_generate_response_basic_text(openai_client):
     mock_response = MagicMock()
     mock_choice = MagicMock()
     mock_choice.message.content = expected_content
+    mock_choice.message.tool_calls = None
     mock_response.choices = [mock_choice]
 
     with patch.object(openai_client.client.chat.completions, "create", new_callable=AsyncMock) as mock_create:
@@ -48,7 +50,10 @@ async def test_generate_response_basic_text(openai_client):
 
         result = await openai_client.generate_response(messages)
 
-        assert result == expected_content
+        assert isinstance(result, LLMResponse)
+        assert result.content == expected_content
+        assert result.parsed is None
+        assert result.tool_calls is None or result.tool_calls == []
         mock_create.assert_called_once()
         call_args = mock_create.call_args
         assert call_args.kwargs["model"] == "gpt-4o-mini"
@@ -74,9 +79,12 @@ async def test_generate_response_with_structured_output(openai_client):
 
         result = await openai_client.generate_response(messages, response_format=SimpleResponse)
 
-        assert isinstance(result, SimpleResponse)
-        assert result.message == "Hello"
-        assert result.count == 5
+        assert isinstance(result, LLMResponse)
+        assert result.parsed is not None
+        assert isinstance(result.parsed, SimpleResponse)
+        assert result.parsed.message == "Hello"
+        assert result.parsed.count == 5
+        assert result.content == json_content
         call_args = mock_create.call_args
         assert "response_format" in call_args.kwargs
         assert call_args.kwargs["response_format"]["type"] == "json_schema"
@@ -101,6 +109,7 @@ async def test_generate_response_with_tools(openai_client):
     mock_response = MagicMock()
     mock_choice = MagicMock()
     mock_choice.message.content = expected_content
+    mock_choice.message.tool_calls = None
     mock_response.choices = [mock_choice]
 
     with patch.object(openai_client.client.chat.completions, "create", new_callable=AsyncMock) as mock_create:
@@ -108,7 +117,9 @@ async def test_generate_response_with_tools(openai_client):
 
         result = await openai_client.generate_response(messages, tools=tools)
 
-        assert result == expected_content
+        assert isinstance(result, LLMResponse)
+        assert result.content == expected_content
+        assert result.tool_calls is None or result.tool_calls == []  # No tool calls in this mock response
         call_args = mock_create.call_args
         assert call_args.kwargs["tools"] == tools
 
@@ -132,8 +143,11 @@ async def test_generate_response_with_structured_output_and_tools(openai_client)
             messages, response_format=SimpleResponse, tools=tools
         )
 
-        assert isinstance(result, SimpleResponse)
-        assert result.message == "Processed"
+        assert isinstance(result, LLMResponse)
+        assert result.parsed is not None
+        assert isinstance(result.parsed, SimpleResponse)
+        assert result.parsed.message == "Processed"
+        assert result.content == json_content
         call_args = mock_create.call_args
         assert "response_format" in call_args.kwargs
         assert call_args.kwargs["tools"] == tools
@@ -230,6 +244,7 @@ async def test_generate_response_none_content(openai_client):
     mock_response = MagicMock()
     mock_choice = MagicMock()
     mock_choice.message.content = None
+    mock_choice.message.tool_calls = None  # Explicitly set to None to ensure error is raised
     mock_response.choices = [mock_choice]
 
     with patch.object(openai_client.client.chat.completions, "create", new_callable=AsyncMock) as mock_create:

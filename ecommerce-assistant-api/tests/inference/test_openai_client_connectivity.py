@@ -9,6 +9,7 @@ import pytest
 from environs import Env
 
 from assistant_api.inference.openai_client import OpenAIClient
+from assistant_api.inference.llm_interface import LLMResponse
 from assistant_api.settings.llm import LLMSettings
 
 
@@ -47,6 +48,7 @@ async def test_hello_world_basic(openai_client):
 
     result = await openai_client.generate_response(messages, max_tokens=10)
 
-    assert isinstance(result, str)
-    assert len(result) > 0
+    assert isinstance(result, LLMResponse)
+    assert result.content is not None
+    assert len(result.content) > 0
 

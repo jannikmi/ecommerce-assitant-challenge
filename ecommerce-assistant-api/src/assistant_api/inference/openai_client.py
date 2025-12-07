@@ -189,6 +189,10 @@ class OpenAIClient(LLMInterface):
             content = message.content
             tool_calls = message.tool_calls
             
+            # Validate content is not None (unless tool_calls are present, which is valid)
+            if content is None and not tool_calls:
+                raise ValueError("OpenAI API returned None content")
+            
             result = LLMResponse(content=content)
 
             if tool_calls:

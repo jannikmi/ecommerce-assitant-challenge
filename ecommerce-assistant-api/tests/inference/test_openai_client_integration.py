@@ -5,6 +5,7 @@ from environs import Env
 from pydantic import BaseModel
 
 from assistant_api.inference.openai_client import OpenAIClient
+from assistant_api.inference.llm_interface import LLMResponse
 from assistant_api.settings.llm import LLMSettings
 
 
@@ -49,10 +50,11 @@ async def test_generate_response_hello_world(openai_client):
 
     result = await openai_client.generate_response(messages)
 
-    assert isinstance(result, str)
-    assert len(result) > 0
+    assert isinstance(result, LLMResponse)
+    assert result.content is not None
+    assert len(result.content) > 0
     # Should contain some form of greeting
-    assert any(word in result.lower() for word in ["hello", "hi", "hey"])
+    assert any(word in result.content.lower() for word in ["hello", "hi", "hey"])
 
 
 @pytest.mark.asyncio
@@ -69,9 +71,11 @@ async def test_generate_response_structured_output(openai_client):
 
     result = await openai_client.generate_response(messages, response_format=GreetingResponse)
 
-    assert isinstance(result, GreetingResponse)
-    assert result.greeting == "Hello"
-    assert result.language == "English"
+    assert isinstance(result, LLMResponse)
+    assert result.parsed is not None
+    assert isinstance(result.parsed, GreetingResponse)
+    assert result.parsed.greeting == "Hello"
+    assert result.parsed.language == "English"
 
 
 @pytest.mark.asyncio
@@ -85,6 +89,7 @@ async def test_generate_response_simple_conversation(openai_client):
 
     result = await openai_client.generate_response(messages)
 
-    assert isinstance(result, str)
-    assert "4" in result or "four" in result.lower()
+    assert isinstance(result, LLMResponse)
+    assert result.content is not None
+    assert "4" in result.content or "four" in result.content.lower()
 
