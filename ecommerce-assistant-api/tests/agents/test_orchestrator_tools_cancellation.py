@@ -444,3 +444,4 @@ async def test_trigger_cancellation_handles_missing_fields_in_response(
     # Should have a message (either from response or default)
     assert "message" in result
 
+
