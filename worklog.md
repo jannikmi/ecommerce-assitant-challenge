@@ -1,3 +1,5 @@
+Timetracking
+
 06.12:
 
 9:15 repo initialisation
@@ -40,5 +42,13 @@ working time:
 15:10 introduce order identificaton agent
 16:50 - 16:55 5m break
 16:55 get product info MCP tool
+17:30 - 18:00 30m break
+18:00 adding orchestrator agent
+18:35 break
+
+breaks: 
+working time: 
 
 END Submission
+
+total time:

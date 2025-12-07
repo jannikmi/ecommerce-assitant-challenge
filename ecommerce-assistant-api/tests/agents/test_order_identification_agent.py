@@ -97,15 +97,15 @@ def _assert_error(response: OrderIdentificationResponse, expected_error_code: st
 @pytest.mark.integration
 @skip_if_no_api_key
 @pytest.mark.parametrize(
-    "user_message,expected_status,expected_order_id",
+    "user_message,expected_status,expected_order_id,should_validate_with_resource",
     [
-        # Direct order ID provided
-        ("I want to find order ORD-0001", "success", "ORD-0001"),
-        ("What's the status of ORD-0001?", "success", "ORD-0001"),
-        # Product name provided
-        ("Find my order for wireless headphones", "success", "ORD-0001"),
-        ("I need to find the order with USB-C charger", "success", "ORD-0001"),
-        ("Find order for ergonomic keyboard", "success", "ORD-0002"),
+        # Direct order ID provided - MUST validate with resource
+        ("I want to find order ORD-0001", "success", "ORD-0001", True),
+        ("What's the status of ORD-0001?", "success", "ORD-0001", True),
+        # Product name provided - uses find_order_by_product tool
+        ("Find my order for wireless headphones", "success", "ORD-0001", False),
+        ("I need to find the order with USB-C charger", "success", "ORD-0001", False),
+        ("Find order for ergonomic keyboard", "success", "ORD-0002", False),
     ],
 )
 async def test_order_identification_success(
@@ -113,8 +113,13 @@ async def test_order_identification_success(
     user_message: str,
     expected_status: str,
     expected_order_id: str,
+    should_validate_with_resource: bool,
 ):
-    """Test successful order identification from various user inputs."""
+    """Test successful order identification from various user inputs.
+    
+    For direct order ID inputs, verifies that the agent actually validates
+    the order ID using MCP resources (not just pattern matching).
+    """
     session_id = f"test_identification_{expected_order_id}"
     
     response = await agent.run(
@@ -128,6 +133,27 @@ async def test_order_identification_success(
     
     if expected_status == "success":
         _assert_success(response_data, expected_order_id)
+        
+        # CRITICAL: For direct order ID inputs, verify that validation actually occurred
+        if should_validate_with_resource:
+            # Check that a resource-based tool was called to validate the order
+            resource_tools_called = [
+                tc for tc in response.tool_calls 
+                if any(name in tc.get("tool", "").lower() for name in ["read_order", "get_order"])
+            ]
+            assert len(resource_tools_called) > 0, (
+                f"Order ID validation failed: No resource-based tool was called to validate order {expected_order_id}. "
+                f"This means the agent returned success without actually verifying the order exists. "
+                f"Tool calls made: {[tc.get('tool') for tc in response.tool_calls]}"
+            )
+            # Verify the resource tool was called with correct parameters
+            for tool_call in resource_tools_called:
+                tool_input = tool_call.get("input", {})
+                assert "user_id" in tool_input, "Resource tool should be called with user_id"
+                assert "order_id" in tool_input, "Resource tool should be called with order_id"
+                assert tool_input.get("order_id") == expected_order_id, (
+                    f"Resource tool called with wrong order_id: {tool_input.get('order_id')} != {expected_order_id}"
+                )
     else:
         assert response_data.status == expected_status
 
@@ -356,6 +382,78 @@ async def test_tool_calls_logged(agent: Agent):
             )
             assert "input" in find_call
             assert "result" in find_call or "error" in find_call
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@skip_if_no_api_key
+async def test_order_id_validation_required(agent: Agent):
+    """Test that order IDs are actually validated using resources, not just pattern-matched.
+    
+    This test ensures the agent doesn't just trust the ORD-XXXX format but actually
+    verifies the order exists via MCP resources.
+    """
+    session_id = "test_validation_required"
+    
+    # Test with valid order ID - should validate and succeed
+    response = await agent.run(
+        session_id=f"{session_id}_valid",
+        task_input="I want to find order ORD-0001",
+        structured_input=OrderIdentificationInput(user_id="user123")
+    )
+    
+    response_data = response.response_data
+    _assert_response_structure(response_data)
+    
+    if response_data.status == "success":
+        # CRITICAL: Must have called a resource tool to validate
+        resource_tools = [
+            tc for tc in response.tool_calls 
+            if any(name in tc.get("tool", "").lower() for name in ["read_order", "get_order"])
+        ]
+        assert len(resource_tools) > 0, (
+            "Order ID validation failed: Agent returned success without calling resource tool to validate. "
+            f"Tool calls: {[tc.get('tool') for tc in response.tool_calls]}"
+        )
+        
+        # Verify the resource tool was called correctly
+        resource_call = resource_tools[0]
+        assert "input" in resource_call
+        assert resource_call["input"].get("order_id") == "ORD-0001"
+        assert resource_call["input"].get("user_id") == "user123"
+        
+        # Verify the tool returned a result (not an error)
+        assert "result" in resource_call or "error" in resource_call
+        if "result" in resource_call:
+            # Result should contain order data (not None/null)
+            result = resource_call["result"]
+            assert result is not None and result != "null" and result != "", (
+                f"Resource tool returned empty result for valid order. Result: {result}"
+            )
+    
+    # Test with invalid order ID - should validate and return error
+    response_invalid = await agent.run(
+        session_id=f"{session_id}_invalid",
+        task_input="I want to find order ORD-9999",
+        structured_input=OrderIdentificationInput(user_id="user123")
+    )
+    
+    response_invalid_data = response_invalid.response_data
+    _assert_response_structure(response_invalid_data)
+    
+    # Should either return error or needs_info, but if error, should have validated first
+    if response_invalid_data.status == "error":
+        # Should have called resource tool to validate (even if order doesn't exist)
+        resource_tools_invalid = [
+            tc for tc in response_invalid.tool_calls 
+            if any(name in tc.get("tool", "").lower() for name in ["read_order", "get_order"])
+        ]
+        # It's acceptable if no resource tool was called and agent returned error based on tool result
+        # But if resource tool was called, verify it was called correctly
+        if len(resource_tools_invalid) > 0:
+            resource_call_invalid = resource_tools_invalid[0]
+            assert resource_call_invalid["input"].get("order_id") == "ORD-9999"
+            assert resource_call_invalid["input"].get("user_id") == "user123"
 
 
 @pytest.mark.asyncio

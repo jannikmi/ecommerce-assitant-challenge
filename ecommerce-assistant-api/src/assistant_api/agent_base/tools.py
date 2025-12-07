@@ -208,30 +208,69 @@ class MCPClientBinding:
         param_pattern = r"\{(\w+)\}"
         params = re.findall(param_pattern, uri_template)
         
-        # Create tool schema
+        # Create tool schema with better descriptions
         properties = {}
         required = []
         for param in params:
+            # Provide better parameter descriptions based on common patterns
+            if param == "user_id":
+                param_desc = "The user ID that owns the order"
+            elif param == "order_id":
+                param_desc = "The order ID in format ORD-XXXX (e.g., ORD-0001)"
+            else:
+                param_desc = f"Parameter {param} for resource URI"
+            
             properties[param] = {
                 "type": "string",
-                "description": f"Parameter for resource URI: {param}"
+                "description": param_desc
             }
             required.append(param)
         
         # Generate tool name from resource name or URI template
-        # Use resource name if available, otherwise derive from URI scheme
+        # FastMCP uses the function name as resource.name, so we can use it directly
         if resource.get("name"):
-            tool_name = f"read_{resource['name']}"
+            # Resource name from FastMCP is the function name (e.g., "get_order_resource")
+            # Convert to a more natural tool name
+            name = resource["name"]
+            # Remove common prefixes/suffixes
+            if name.endswith("_resource"):
+                name = name[:-9]  # Remove "_resource" suffix
+            if name.startswith("get_"):
+                name = name[4:]  # Remove "get_" prefix
+            # Convert to snake_case tool name
+            tool_name = f"read_{name}"
         else:
             # Extract scheme from URI (e.g., "orders" from "orders://{user_id}")
             scheme = uri_template.split("://")[0]
             # Convert to snake_case and create readable name
             tool_name = f"read_{scheme.replace('-', '_')}_resource"
         
-        # Generate description from resource description or URI
+        # Generate description from resource description or create a helpful one
         description = resource.get("description", "")
         if not description:
-            description = f"Read resource from {uri_template}"
+            # Create helpful description based on URI pattern
+            if "order_id" in params and "user_id" in params:
+                description = (
+                    "Retrieves and validates a specific order by order ID for a given user. "
+                    "**CRITICAL: Use this tool whenever the user provides an order ID (format: ORD-XXXX) to verify the order exists and belongs to the user.** "
+                    "Returns the full order details including order ID, user ID, order date, status, and products. "
+                    "If the order doesn't exist or doesn't belong to the user, returns null/None."
+                )
+            elif "user_id" in params and len(params) == 1:
+                description = (
+                    "Retrieves all orders for a given user. "
+                    "Use this to find orders when the user doesn't know the order ID or wants to see all their orders."
+                )
+            else:
+                description = f"Read resource from {uri_template}"
+        else:
+            # Enhance existing description to emphasize validation use case
+            if "order_id" in params and "user_id" in params:
+                description = (
+                    f"{description} "
+                    "**IMPORTANT: Use this tool to validate order IDs provided by users. "
+                    "Always call this tool when a user mentions an order ID (format: ORD-XXXX) to verify it exists.**"
+                )
         
         return {
             "type": "function",
