@@ -132,6 +132,44 @@ def _wait_for_service_with_backoff(url: str, max_wait: int = 15) -> bool:
     return False
 
 
+def _cleanup_mcp_server_containers(client: docker.DockerClient, name_pattern: str = "mcp-server-test-") -> None:
+    """Clean up any containers matching the MCP server test pattern.
+    
+    This function finds and removes all containers with names starting with
+    the pattern, even if they're not tracked by fixtures. This ensures cleanup
+    of containers from interrupted test runs.
+    
+    Args:
+        client: Docker client instance
+        name_pattern: Container name prefix to match
+    """
+    try:
+        # Get all containers (including stopped ones)
+        # Docker name filter may not work with partial matches, so we'll check manually
+        all_containers = client.containers.list(all=True)
+        for container in all_containers:
+            # Check if container name starts with the pattern
+            # Container names in Docker API include leading slash, so check both
+            container_name = container.name.lstrip("/")
+            if container_name.startswith(name_pattern):
+                try:
+                    # Stop if running
+                    container.reload()
+                    if container.status == "running":
+                        container.stop(timeout=5)
+                    # Remove container (force=True removes even if running)
+                    container.remove(force=True)
+                except (docker.errors.NotFound, docker.errors.APIError):
+                    # Container already removed or doesn't exist - ignore
+                    pass
+                except Exception:
+                    # Other errors - continue cleanup for other containers
+                    pass
+    except Exception:
+        # Ignore errors during cleanup to avoid masking test failures
+        pass
+
+
 @pytest.fixture(scope="module")
 def docker_client_fixture():
     """Provide Docker client for tests."""
@@ -254,10 +292,44 @@ def mcp_server_container_for_docker_tests(docker_client_fixture, docker_network)
         # Cleanup: stop and remove container
         if container:
             try:
-                container.stop(timeout=5)
-                container.remove()
+                container.reload()
+                if container.status == "running":
+                    container.stop(timeout=5)
+            except (docker.errors.NotFound, docker.errors.APIError):
+                # Container already removed - try to find and clean up by name
+                pass
             except Exception:
                 pass
+            
+            try:
+                container.remove(force=True)
+            except (docker.errors.NotFound, docker.errors.APIError):
+                # Container already removed - ignore
+                pass
+            except Exception:
+                # If container object is invalid, try to find and clean up by name pattern
+                try:
+                    _cleanup_mcp_server_containers(client)
+                except Exception:
+                    pass
+        
+        # Also clean up any other leftover containers with the pattern
+        try:
+            _cleanup_mcp_server_containers(client)
+        except Exception:
+            pass
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cleanup_mcp_containers_after_module(docker_client_fixture):
+    """Clean up any leftover MCP server test containers after this test module completes."""
+    yield
+    # Cleanup after all tests in this module complete
+    try:
+        _cleanup_mcp_server_containers(docker_client_fixture)
+    except Exception:
+        # Ignore errors during cleanup
+        pass
 
 
 @pytest.fixture(scope="module")
@@ -372,11 +444,20 @@ def docker_container(
         # Cleanup: stop and remove container
         if container:
             try:
-                container.stop(timeout=5)
+                container.reload()
+                if container.status == "running":
+                    container.stop(timeout=5)
+            except (docker.errors.NotFound, docker.errors.APIError):
+                # Container already removed - ignore
+                pass
             except Exception:
                 pass
+            
             try:
                 container.remove(force=True)
+            except (docker.errors.NotFound, docker.errors.APIError):
+                # Container already removed - ignore
+                pass
             except Exception:
                 pass
 

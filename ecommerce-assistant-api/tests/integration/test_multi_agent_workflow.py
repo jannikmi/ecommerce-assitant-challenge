@@ -30,26 +30,50 @@ skip_if_no_api_key = pytest.mark.skipif(
 
 
 @pytest.fixture
-async def real_agents():
-    """Create real agent instances with MCP server connections."""
+async def real_agents(mcp_server_url: str):
+    """Create real agent instances with MCP server connections.
+    
+    Args:
+        mcp_server_url: The MCP server URL (from conftest fixture, ensures server is ready).
+    """
+    import asyncio
+    
     llm_settings = LLMSettings()
     llm = OpenAIClient(llm_settings)
     
+    # Create identification agent - it will use MCP_SERVER_URL from environment
     identification_agent = create_order_identification_agent(llm)
-    await identification_agent.tool_registry.start()
+    
+    # Retry connection with exponential backoff in case server isn't ready yet
+    max_retries = 5
+    for attempt in range(max_retries):
+        try:
+            await identification_agent.tool_registry.start()
+            break
+        except Exception as e:
+            if attempt < max_retries - 1:
+                wait_time = 0.5 * (2 ** attempt)  # Exponential backoff: 0.5s, 1s, 2s, 4s
+                await asyncio.sleep(wait_time)
+                continue
+            else:
+                raise
     
     # Create RAGService
     rag_tool_registry = ToolRegistry()
-    import os
-    mcp_server_url = os.getenv("MCP_SERVER_URL")
-    if not mcp_server_url:
-        mcp_service_name = os.getenv("MCP_SERVICE_NAME", "ecommerce-business-mcp")
-        mcp_port = os.getenv("MCP_PORT", "3000")
-        mcp_path = os.getenv("MCP_PATH", "/mcp")
-        mcp_server_url = f"http://{mcp_service_name}:{mcp_port}{mcp_path}"
-    
     rag_tool_registry.register_mcp_server(mcp_server_url)
-    await rag_tool_registry.start()
+    
+    # Retry connection for RAG tool registry
+    for attempt in range(max_retries):
+        try:
+            await rag_tool_registry.start()
+            break
+        except Exception as e:
+            if attempt < max_retries - 1:
+                wait_time = 0.5 * (2 ** attempt)
+                await asyncio.sleep(wait_time)
+                continue
+            else:
+                raise
     
     product_info_prompt_path = Path(__file__).parent.parent.parent / "src" / "assistant_api" / "prompts" / "product_information.txt"
     rag_service = RAGService(
@@ -64,7 +88,19 @@ async def real_agents():
         identification_agent=identification_agent,
         rag_service=rag_service
     )
-    await orchestrator_agent.tool_registry.start()
+    
+    # Retry connection for orchestrator tool registry (should already be connected, but be safe)
+    for attempt in range(max_retries):
+        try:
+            await orchestrator_agent.tool_registry.start()
+            break
+        except Exception as e:
+            if attempt < max_retries - 1:
+                wait_time = 0.5 * (2 ** attempt)
+                await asyncio.sleep(wait_time)
+                continue
+            else:
+                raise
     
     yield {
         "orchestrator_agent": orchestrator_agent,
@@ -75,10 +111,15 @@ async def real_agents():
     # Cleanup
     try:
         await orchestrator_agent.tool_registry.stop()
+    except Exception:
+        pass
+    try:
         await identification_agent.tool_registry.stop()
+    except Exception:
+        pass
+    try:
         await rag_tool_registry.stop()
     except Exception:
-        # Ignore cleanup errors
         pass
 
 

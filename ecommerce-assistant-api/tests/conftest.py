@@ -51,6 +51,44 @@ def _find_free_port() -> int:
         return s.getsockname()[1]
 
 
+def _cleanup_mcp_server_containers(client: docker.DockerClient, name_pattern: str = "mcp-server-test-") -> None:
+    """Clean up any containers matching the MCP server test pattern.
+    
+    This function finds and removes all containers with names starting with
+    the pattern, even if they're not tracked by fixtures. This ensures cleanup
+    of containers from interrupted test runs.
+    
+    Args:
+        client: Docker client instance
+        name_pattern: Container name prefix to match
+    """
+    try:
+        # Get all containers (including stopped ones)
+        # Docker name filter may not work with partial matches, so we'll check manually
+        all_containers = client.containers.list(all=True)
+        for container in all_containers:
+            # Check if container name starts with the pattern
+            # Container names in Docker API include leading slash, so check both
+            container_name = container.name.lstrip("/")
+            if container_name.startswith(name_pattern):
+                try:
+                    # Stop if running
+                    container.reload()
+                    if container.status == "running":
+                        container.stop(timeout=5)
+                    # Remove container (force=True removes even if running)
+                    container.remove(force=True)
+                except (docker.errors.NotFound, docker.errors.APIError):
+                    # Container already removed or doesn't exist - ignore
+                    pass
+                except Exception:
+                    # Other errors - continue cleanup for other containers
+                    pass
+    except Exception:
+        # Ignore errors during cleanup to avoid masking test failures
+        pass
+
+
 @pytest.fixture(scope="session")
 def mcp_server_port() -> int:
     """Get a free port for the MCP server."""
@@ -119,10 +157,33 @@ def mcp_server_container(mcp_server_port: int) -> Generator[docker.models.contai
         # Cleanup: stop and remove container
         if container:
             try:
-                container.stop(timeout=5)
-                container.remove()
+                container.reload()
+                if container.status == "running":
+                    container.stop(timeout=5)
+            except (docker.errors.NotFound, docker.errors.APIError):
+                # Container already removed - try to find and clean up by name
+                pass
             except Exception:
                 pass
+            
+            try:
+                container.remove(force=True)
+            except (docker.errors.NotFound, docker.errors.APIError):
+                # Container already removed - ignore
+                pass
+            except Exception:
+                # If container object is invalid, try to find and clean up by name
+                try:
+                    _cleanup_mcp_server_containers(client, f"mcp-server-test-{mcp_server_port}")
+                except Exception:
+                    pass
+        
+        # Also clean up any other leftover containers with the pattern
+        try:
+            _cleanup_mcp_server_containers(client)
+        except Exception:
+            pass
+        
         if client:
             try:
                 client.close()
@@ -152,3 +213,24 @@ def set_mcp_server_url(mcp_server_url: str, monkeypatch: pytest.MonkeyPatch):
     it to be set manually.
     """
     monkeypatch.setenv("MCP_SERVER_URL", mcp_server_url)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_leftover_containers():
+    """Clean up any leftover MCP server test containers at the end of the test session.
+    
+    This ensures containers from interrupted test runs are cleaned up.
+    """
+    yield
+    
+    # Cleanup after all tests complete
+    try:
+        if _check_docker_available():
+            client = _get_docker_client()
+            try:
+                _cleanup_mcp_server_containers(client)
+            finally:
+                client.close()
+    except Exception:
+        # Ignore errors during cleanup
+        pass
