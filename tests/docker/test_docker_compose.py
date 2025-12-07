@@ -136,6 +136,70 @@ def test_docker_compose_builds_successfully(docker_compose_project):
     assert result.returncode == 0, f"docker-compose build failed: {result.stderr}"
 
 
+def _wait_for_health_endpoint(
+    url: str, 
+    max_attempts: int = 30, 
+    initial_delay: float = 1.0,
+    debug_info: str | None = None
+) -> None:
+    """Wait for a health endpoint to become available with exponential backoff.
+    
+    Args:
+        url: The health endpoint URL to check
+        max_attempts: Maximum number of attempts
+        initial_delay: Initial delay between attempts in seconds
+        debug_info: Optional debug information to include in error message
+    """
+    delay = initial_delay
+    last_error = None
+    
+    for attempt in range(max_attempts):
+        try:
+            response = urllib.request.urlopen(url, timeout=5)
+            if response.status == 200:
+                data = response.read().decode("utf-8")
+                if "healthy" in data.lower() or "status" in data.lower():
+                    return
+                last_error = f"Health endpoint returned unexpected data: {data}"
+            else:
+                last_error = f"Health endpoint returned status {response.status}"
+        except (urllib.error.URLError, ConnectionResetError, OSError, ConnectionError) as e:
+            # Connection errors are expected while service is starting
+            last_error = f"{type(e).__name__}: {e}"
+        
+        if attempt < max_attempts - 1:
+            time.sleep(delay)
+            delay = min(delay * 1.2, 3.0)  # Exponential backoff, max 3 seconds
+    
+    error_msg = f"Health endpoint {url} not available after {max_attempts} attempts. Last error: {last_error}"
+    if debug_info:
+        error_msg += f"\n{debug_info}"
+    pytest.fail(error_msg)
+
+
+def _get_container_logs(compose_file: Path, project_name: str, service: str) -> str:
+    """Get logs from a docker compose service.
+    
+    Args:
+        compose_file: Path to docker-compose.yml
+        project_name: Docker compose project name
+        service: Service name to get logs from
+    
+    Returns:
+        Log output as string
+    """
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "-f", str(compose_file), "-p", project_name, "logs", "--tail", "50", service],
+            capture_output=True,
+            text=True,
+            timeout=10
+        )
+        return result.stdout if result.returncode == 0 else f"Failed to get logs: {result.stderr}"
+    except Exception as e:
+        return f"Error getting logs: {e}"
+
+
 @skip_if_no_api_key
 def test_docker_compose_starts_and_health_check(docker_compose_project):
     """Test that docker-compose can start the service and health check works.
@@ -148,9 +212,12 @@ def test_docker_compose_starts_and_health_check(docker_compose_project):
     compose_file = docker_compose_project["compose_file"]
     project_name = docker_compose_project["project_name"]
     
-    # Set environment variable for the test
+    # Set environment variables for the test
+    # Use test-specific port to avoid conflicts with running services
+    test_mcp_port = "3001"
     env = os.environ.copy()
     env["OPENAI_API_KEY"] = OPENAI_API_KEY
+    env["MCP_PORT"] = test_mcp_port
     
     # Start the service
     result = subprocess.run(
@@ -164,28 +231,126 @@ def test_docker_compose_starts_and_health_check(docker_compose_project):
     assert result.returncode == 0, f"docker-compose up failed: {result.stderr}"
     
     try:
-        # Wait for service to be ready
-        time.sleep(5)
+        # Wait a bit for containers to start, then check status
+        time.sleep(3)
         
-        # Check that container is running
-        result = subprocess.run(
+        # Check container status early to catch restart loops
+        for attempt in range(10):
+            result = subprocess.run(
+                ["docker", "compose", "-f", str(compose_file), "-p", project_name, "ps", "--format", "json"],
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            
+            if result.returncode == 0:
+                ps_output = result.stdout.lower()
+                # Check if containers are restarting (indicates crash loop)
+                if "restarting" in ps_output or '"state":"restarting"' in ps_output:
+                    if attempt >= 5:  # Give it a few attempts before failing
+                        api_logs = _get_container_logs(compose_file, project_name, "ecommerce-assistant-api")
+                        mcp_logs = _get_container_logs(compose_file, project_name, "ecommerce-business-mcp")
+                        pytest.fail(
+                            f"Containers are restarting (likely crash loop). PS output: {result.stdout}\n"
+                            f"API logs:\n{api_logs}\n"
+                            f"MCP logs:\n{mcp_logs}"
+                        )
+                    time.sleep(2)
+                    continue
+                
+                # Check if containers are running
+                if "running" in ps_output or '"state":"running"' in ps_output:
+                    break
+                    
+            time.sleep(2)
+        else:
+            # Final check after loop
+            result = subprocess.run(
+                ["docker", "compose", "-f", str(compose_file), "-p", project_name, "ps", "--format", "json"],
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+        
+        assert result.returncode == 0, "Failed to check container status"
+        
+        # Verify containers are running (not restarting)
+        ps_output = result.stdout.lower()
+        if "restarting" in ps_output or '"state":"restarting"' in ps_output:
+            api_logs = _get_container_logs(compose_file, project_name, "ecommerce-assistant-api")
+            mcp_logs = _get_container_logs(compose_file, project_name, "ecommerce-business-mcp")
+            pytest.fail(
+                f"Containers are restarting. PS output: {result.stdout}\n"
+                f"API logs:\n{api_logs}\n"
+                f"MCP logs:\n{mcp_logs}"
+            )
+        
+        if "running" not in ps_output and '"state":"running"' not in ps_output:
+            # Get logs for debugging
+            api_logs = _get_container_logs(compose_file, project_name, "ecommerce-assistant-api")
+            mcp_logs = _get_container_logs(compose_file, project_name, "ecommerce-business-mcp")
+            pytest.fail(
+                f"Containers not running. PS output: {result.stdout}\n"
+                f"API logs:\n{api_logs}\n"
+                f"MCP logs:\n{mcp_logs}"
+            )
+        
+        # Wait for MCP server to be healthy first (API depends on it)
+        # Use the test-specific port we set in the environment
+        try:
+            _wait_for_health_endpoint(f"http://localhost:{test_mcp_port}/health", max_attempts=20, initial_delay=1.0)
+        except Exception as mcp_error:
+            api_logs = _get_container_logs(compose_file, project_name, "ecommerce-assistant-api")
+            mcp_logs = _get_container_logs(compose_file, project_name, "ecommerce-business-mcp")
+            pytest.fail(
+                f"MCP server health check failed: {mcp_error}\n"
+                f"MCP logs:\n{mcp_logs}\n"
+                f"API logs:\n{api_logs}"
+            )
+        
+        # Wait for services to be healthy (with shorter timeout)
+        wait_result = subprocess.run(
+            ["docker", "compose", "-f", str(compose_file), "-p", project_name, "wait", "--timeout", "60"],
+            capture_output=True,
+            text=True,
+            timeout=65
+        )
+        
+        # Test API health endpoint with retry logic
+        # Get logs and status before attempting health check for better debugging
+        api_logs = _get_container_logs(compose_file, project_name, "ecommerce-assistant-api")
+        mcp_logs = _get_container_logs(compose_file, project_name, "ecommerce-business-mcp")
+        
+        # Check container status
+        status_result = subprocess.run(
             ["docker", "compose", "-f", str(compose_file), "-p", project_name, "ps", "--format", "json"],
             capture_output=True,
             text=True,
             timeout=10
         )
         
-        assert result.returncode == 0, "Failed to check container status"
-        assert "running" in result.stdout.lower() or '"State":"running"' in result.stdout
+        debug_info = (
+            f"Container status: {status_result.stdout}\n"
+            f"API logs:\n{api_logs}\n"
+            f"MCP logs:\n{mcp_logs}"
+        )
         
-        # Test health endpoint
-        try:
-            response = urllib.request.urlopen("http://localhost:8000/health", timeout=5)
-            assert response.status == 200
-            data = response.read().decode("utf-8")
-            assert "healthy" in data.lower() or "status" in data.lower()
-        except urllib.error.URLError as e:
-            pytest.fail(f"Health check failed: {e}")
+        _wait_for_health_endpoint(
+            "http://localhost:8000/health", 
+            max_attempts=30, 
+            initial_delay=1.0,
+            debug_info=debug_info
+        )
+    
+    except Exception as e:
+        # Get logs for debugging on failure
+        api_logs = _get_container_logs(compose_file, project_name, "ecommerce-assistant-api")
+        mcp_logs = _get_container_logs(compose_file, project_name, "ecommerce-business-mcp")
+        pytest.fail(
+            f"Test failed with error: {e}\n"
+            f"API logs:\n{api_logs}\n"
+            f"MCP logs:\n{mcp_logs}"
+        )
     
     finally:
         # Stop the service
@@ -205,10 +370,13 @@ def test_docker_compose_environment_variables(docker_compose_project):
     compose_file = docker_compose_project["compose_file"]
     project_name = docker_compose_project["project_name"]
     
-    # Set test environment variable
+    # Set test environment variables
+    # Use test-specific port to avoid conflicts with running services
+    test_mcp_port = "3002"
     test_key = "test-api-key-12345"
     env = os.environ.copy()
     env["OPENAI_API_KEY"] = test_key
+    env["MCP_PORT"] = test_mcp_port
     
     # Start the service
     result = subprocess.run(
@@ -225,16 +393,16 @@ def test_docker_compose_environment_variables(docker_compose_project):
         # Wait for container to start
         time.sleep(3)
         
-        # Get container name
+        # Get API container ID (the one that should have OPENAI_API_KEY)
         result = subprocess.run(
-            ["docker", "compose", "-f", str(compose_file), "-p", project_name, "ps", "-q"],
+            ["docker", "compose", "-f", str(compose_file), "-p", project_name, "ps", "-q", "ecommerce-assistant-api"],
             capture_output=True,
             text=True,
             timeout=10
         )
         
         if result.returncode == 0 and result.stdout.strip():
-            container_id = result.stdout.strip().split("\n")[0]
+            container_id = result.stdout.strip()
             
             # Check environment variable in container
             result = subprocess.run(
@@ -244,8 +412,10 @@ def test_docker_compose_environment_variables(docker_compose_project):
                 timeout=10
             )
             
-            assert result.returncode == 0
-            assert result.stdout.strip() == test_key
+            assert result.returncode == 0, f"Failed to check environment variable: {result.stderr}"
+            assert result.stdout.strip() == test_key, f"Expected {test_key}, got {result.stdout.strip()}"
+        else:
+            pytest.fail(f"API container not found. PS output: {result.stdout}")
     
     finally:
         # Stop the service

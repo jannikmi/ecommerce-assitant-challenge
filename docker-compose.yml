@@ -1,19 +1,64 @@
-version: '3.8'
+# MCP Server Configuration - Single source of truth
+# All MCP server connection details are derived from these environment variables:
+# - MCP_PORT: Port the MCP server listens on (default: 3000)
+# - MCP_SERVICE_NAME: Docker service name for the MCP server (default: ecommerce-business-mcp)
+# - MCP_PATH: Path for streamable HTTP endpoint (default: /mcp)
+# 
+# These variables are used consistently in:
+# 1. ecommerce-business-mcp service port mapping and environment
+# 2. ecommerce-assistant-api MCP_SERVER_URL construction
+# 3. Health check commands
+#
+# To change the MCP server port, set MCP_PORT environment variable:
+#   MCP_PORT=4000 docker-compose up
 
 services:
-  ecommerce-assistant:
+  ecommerce-business-mcp:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: ecommerce-business-mcp/Dockerfile
+    ports:
+      - "${MCP_PORT:-3000}:${MCP_PORT:-3000}"
+    environment:
+      - MCP_PORT=${MCP_PORT:-3000}
+      - MCP_HOST=0.0.0.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request, os; port = os.getenv('MCP_PORT', '3000'); urllib.request.urlopen(f'http://localhost:{port}/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+    networks:
+      - ecommerce_network
+
+  ecommerce-assistant-api:
+    build:
+      context: .
+      dockerfile: ecommerce-assistant-api/Dockerfile
     ports:
       - "8000:8000"
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # MCP_SERVER_URL is constructed from the same variables used by ecommerce-business-mcp
+      # This ensures the URL always matches the actual MCP server configuration
+      - MCP_SERVER_URL=http://${MCP_SERVICE_NAME:-ecommerce-business-mcp}:${MCP_PORT:-3000}${MCP_PATH:-/mcp}
+      # Also expose individual components for validation/debugging
+      - MCP_SERVICE_NAME=${MCP_SERVICE_NAME:-ecommerce-business-mcp}
+      - MCP_PORT=${MCP_PORT:-3000}
+      - MCP_PATH=${MCP_PATH:-/mcp}
     restart: unless-stopped
+    depends_on:
+      - ecommerce-business-mcp
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 5s
+    networks:
+      - ecommerce_network
 
+networks:
+  ecommerce_network:
+    driver: bridge
