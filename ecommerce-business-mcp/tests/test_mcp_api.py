@@ -61,17 +61,17 @@ def test_health_endpoint(test_client):
 
 def test_health_endpoint_methods(test_client):
     """Test that health endpoint only accepts GET requests."""
-    # POST should fail (Starlette returns 404 for unsupported methods)
+    # POST should fail (Starlette returns 405 for unsupported methods)
     response = test_client.post("/health")
-    assert response.status_code == 404  # Not Found (method not allowed)
+    assert response.status_code == 405  # Method Not Allowed
     
     # PUT should fail
     response = test_client.put("/health")
-    assert response.status_code == 404
+    assert response.status_code == 405
     
     # DELETE should fail
     response = test_client.delete("/health")
-    assert response.status_code == 404
+    assert response.status_code == 405
 
 
 def test_health_endpoint_content_type(test_client):

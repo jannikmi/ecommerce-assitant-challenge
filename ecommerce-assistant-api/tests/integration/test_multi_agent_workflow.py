@@ -148,23 +148,23 @@ async def test_complete_workflow_success(
     # Orchestrator should have tool calls for cancellation
     assert len(data["tool_calls"]) > 0, "Tool calls should be present when orchestrator handles cancellation"
     # Should have trigger_order_cancellation tool called
-        tool_names = [tc.get("tool", "") for tc in data["tool_calls"]]
-        has_cancellation_tool = any("cancel_order" in name for name in tool_names)
-        assert has_cancellation_tool, "cancel_order tool should have been called when cancellation agent is used"
-        
-        # Verify success using structured output - check tool calls for successful cancellation
-        # Find cancel_order tool call and verify it succeeded
-        cancel_tool_call = None
-        for tc in data["tool_calls"]:
-            if tc.get("tool") == "cancel_order":
-                cancel_tool_call = tc
-                break
-        
-        assert cancel_tool_call is not None, "cancel_order tool should have been called"
-        tool_result = cancel_tool_call.get("result", {})
-        if isinstance(tool_result, dict):
-            tool_status = tool_result.get("status")
-            assert tool_status == "success", f"Expected cancellation tool to return success, got '{tool_status}'"
+    tool_names = [tc.get("tool", "") for tc in data["tool_calls"]]
+    has_cancellation_tool = any("cancel_order" in name for name in tool_names)
+    assert has_cancellation_tool, "cancel_order tool should have been called when cancellation agent is used"
+    
+    # Verify success using structured output - check tool calls for successful cancellation
+    # Find cancel_order tool call and verify it succeeded
+    cancel_tool_call = None
+    for tc in data["tool_calls"]:
+        if tc.get("tool") == "cancel_order":
+            cancel_tool_call = tc
+            break
+    
+    assert cancel_tool_call is not None, "cancel_order tool should have been called"
+    tool_result = cancel_tool_call.get("result", {})
+    if isinstance(tool_result, dict):
+        tool_status = tool_result.get("status")
+        assert tool_status == "success", f"Expected cancellation tool to return success, got '{tool_status}'"
     else:
         # Identification needs more info - should have identification tools or none
         # This is acceptable for product name lookups that need clarification

@@ -326,6 +326,13 @@ async def health_check(request: Request) -> JSONResponse:
     """Health check endpoint for Docker and monitoring."""
     return JSONResponse({"status": "healthy"})
 
+# Export app for testing purposes
+# For testing, we can use streamable_http_app() even though we don't use it in production
+# The test fixtures will handle the lifespan management appropriately
+# IMPORTANT: This must be called AFTER all decorators (@mcp.tool, @mcp.resource, @mcp.custom_route)
+# are evaluated, so that all routes are registered in the app
+app = mcp.streamable_http_app()
+
 # Verify settings are applied (for debugging)
 if hasattr(mcp, 'settings') and hasattr(mcp.settings, 'transport_security'):
     import logging
