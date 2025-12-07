@@ -28,7 +28,8 @@ Timetracking
 18:05 end of day
 
 breaks: 30m
-working time: 
+time: 8:50h
+working time: 8:20h
 
 
 07.12:
@@ -46,16 +47,18 @@ working time:
 18:00 adding orchestrator agent
 18:35 - 19:10 35m break
 19:10 refactoring, bugfixing
-20:05 - 20:20 break
-20:20 
-22:00 22:30 break
+20:05 - 20:20 15m break
+20:20 improving "handover" output argument
+22:00 22:30 20m break
 22:30 architecture diagram
-22:40 23:00 break
+22:40 23:00 20m break
+23:00 preparing submission
+0:00 END
 
-
-breaks: 
-working time: 
+time: 14:45h
+breaks: 3:10h
+working time: 11:35h
 
 END Submission
 
-total time: 
+total time: 19:55h
