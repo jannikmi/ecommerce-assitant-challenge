@@ -175,7 +175,7 @@ def test_chat_endpoint_agent_error(client_with_agents, mock_orchestrator_agent):
     response = client_with_agents.post("/chat", json=request_data)
     
     assert response.status_code == 500
-    assert "Agent execution failed" in response.json()["detail"]
+    assert "I encountered an issue processing your request" in response.json()["detail"]
 
 
 def test_chat_endpoint_llm_error(client_with_agents, mock_orchestrator_agent):
@@ -189,7 +189,7 @@ def test_chat_endpoint_llm_error(client_with_agents, mock_orchestrator_agent):
     response = client_with_agents.post("/chat", json=request_data)
     
     assert response.status_code == 500
-    assert "LLM error" in response.json()["detail"]
+    assert "I'm having trouble processing your request" in response.json()["detail"]
 
 
 def test_chat_endpoint_unexpected_error(client_with_agents, mock_orchestrator_agent):
@@ -203,7 +203,7 @@ def test_chat_endpoint_unexpected_error(client_with_agents, mock_orchestrator_ag
     response = client_with_agents.post("/chat", json=request_data)
     
     assert response.status_code == 500
-    assert "Internal server error" in response.json()["detail"]
+    assert "I'm having trouble processing your request right now" in response.json()["detail"]
 
 
 def test_chat_endpoint_needs_info(client_with_agents, mock_orchestrator_agent):
