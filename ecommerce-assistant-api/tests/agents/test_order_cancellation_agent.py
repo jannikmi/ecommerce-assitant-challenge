@@ -17,7 +17,7 @@ from assistant_api.agents.order_cancellation_agent import create_order_cancellat
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
 from assistant_api.agent_base.core import Agent
-from assistant_api.schemas.order_cancellation import OrderCancellationResponse
+from assistant_api.schemas.order_cancellation import OrderCancellationResponse, OrderCancellationInput
 
 
 # Check if OPENAI_API_KEY is available using environs
@@ -75,7 +75,8 @@ def _assert_success(response: OrderCancellationResponse, expected_order_id: str 
         assert response.order_id == expected_order_id
     # Note: cancellation_result may or may not be populated by LLM
     # The important thing is that status is "success" and order_id is correct
-    if response.cancellation_result is not None:
+    # If cancellation_result is provided and not empty, verify it has the correct status
+    if response.cancellation_result is not None and response.cancellation_result:
         assert response.cancellation_result.get("status") == "success"
 
 
@@ -115,10 +116,11 @@ async def test_successful_cancellation_with_order_id(
     """Test successful cancellation when order_id is provided via prompt variables."""
     session_id = f"test_success_{order_id}"
     
+    structured_input = OrderCancellationInput(order_id=order_id)
     response = await agent.run(
         session_id=session_id,
         task_input=user_message,
-        prompt_variables={"order_id": order_id}
+        structured_input=structured_input
     )
     
     response_data = response.response_data

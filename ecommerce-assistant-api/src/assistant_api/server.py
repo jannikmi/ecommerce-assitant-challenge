@@ -196,11 +196,14 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
         logger.info(f"Processing chat request for session_id={request.session_id}")
         
         # Step 1: Call OrderIdentificationAgent first
-        # Pass default user_id (hardcoded per requirements)
+        # Pass default user_id (hardcoded per requirements) as structured input
+        from assistant_api.schemas.order_identification import OrderIdentificationInput
+        identification_input = OrderIdentificationInput(user_id="user123")
+        
         identification_response = await identification_agent.run(
             session_id=request.session_id,
             task_input=request.message,
-            prompt_variables={"user_id": "user123"}  # Default user_id from mock database
+            structured_input=identification_input
         )
         
         identification_data: OrderIdentificationResponse = identification_response.response_data
@@ -210,11 +213,14 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
             # Order identified successfully - proceed to cancellation
             logger.info(f"Order identified: {identification_data.order_id}, proceeding to cancellation")
             
-            # Call OrderCancellationAgent with order_id as prompt variable
+            # Call OrderCancellationAgent with order_id as structured input
+            from assistant_api.schemas.order_cancellation import OrderCancellationInput
+            cancellation_input = OrderCancellationInput(order_id=identification_data.order_id)
+            
             cancellation_response = await cancellation_agent.run(
                 session_id=request.session_id,
                 task_input=request.message,  # Pass original message for context
-                prompt_variables={"order_id": identification_data.order_id}
+                structured_input=cancellation_input
             )
             
             # Combine tool calls from both agents

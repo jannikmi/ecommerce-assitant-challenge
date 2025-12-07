@@ -1,7 +1,20 @@
-"""Pydantic schemas for OrderCancellationAgent structured output."""
+"""Pydantic schemas for OrderCancellationAgent structured input and output."""
 
 from typing import Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field
+
+
+class OrderCancellationInput(BaseModel):
+    """Structured input for OrderCancellationAgent.
+    
+    This model defines the input parameters that can be provided to the agent.
+    The order_id is passed as a structured field rather than via prompt variables.
+    """
+    
+    order_id: Optional[str] = Field(
+        None,
+        description="The order ID to cancel. Should be in format ORD-XXXX. If provided, the agent will use this order_id to cancel the order. If None, the agent will attempt to extract the order_id from the user's message."
+    )
 
 
 class OrderCancellationResponse(BaseModel):
@@ -23,7 +36,7 @@ class OrderCancellationResponse(BaseModel):
     
     order_id: Optional[str] = Field(
         None,
-        description="The order ID being processed. Should be in format ORD-XXXX. This is typically provided via prompt variables when the agent is called after order identification."
+        description="The order ID being processed. Should be in format ORD-XXXX. This is typically provided via structured input (OrderCancellationInput) when the agent is called after order identification."
     )
     
     cancellation_result: Optional[Dict[str, Any]] = Field(

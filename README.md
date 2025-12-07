@@ -10,9 +10,8 @@ Disclaimers:
 
 - Reach a working E2E prototype as early as possible with minimal scope.
 - Agility: iterate to improve and extend
-- Aim to reach a multi-agent architecture within the time constraints to 
+- Aim to reach a multi-agent architecture within the time constraints to due justice to the challenge title
 - Balance quality improvements with scope extensions
-
 
 
 ## Design Decisions

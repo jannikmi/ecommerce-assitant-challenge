@@ -15,7 +15,7 @@ from assistant_api.agent_base.spec import AgentSpec
 from assistant_api.agent_base.core import Agent
 from assistant_api.agent_base.tools import ToolRegistry
 from assistant_api.inference.llm_interface import LLMInterface
-from assistant_api.schemas.order_identification import OrderIdentificationResponse
+from assistant_api.schemas.order_identification import OrderIdentificationResponse, OrderIdentificationInput
 from assistant_api.settings.llm import LLMSettings
 
 
@@ -42,6 +42,7 @@ def get_order_identification_agent_spec(llm_settings: LLMSettings) -> AgentSpec:
         description="Handles order identification requests by extracting order information (order IDs or product names) and using tools to find orders",
         prompt_template=Path(__file__).parent.parent / "prompts" / "order_identification_agent.txt",
         response_model=OrderIdentificationResponse,
+        input_model=OrderIdentificationInput,
         tools=[
             "find_order_by_product",
             # Note: MCP resources (get_order_resource, get_user_orders_resource) 

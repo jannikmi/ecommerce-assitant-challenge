@@ -24,6 +24,24 @@
 - support multiple orders contain the same or similar product. ask the user for selecting one
 
 
+## Separate Session Cache Component
+
+Recommended: Redis
+Fast (sub-millisecond reads)
+Built for session/cache data
+TTL support for automatic cleanup
+Horizontal scaling with Redis Cluster
+Simple migration (key-value operations)
+Mature async Python support (aioredis)
+
+Create abstract StateStore interface (1-2 hours)
+Implement RedisStateStore with async methods (2-3 hours)
+Update Agent class with dependency injection (1 hour)
+Add configuration and testing (1-2 hours)
+Total: 4-6 hours for basic migration
+
+
+
 ## Requirements for Production
 
 - microservice architecture: separate caching service. use redis? required for horizontally scaling the agent service
@@ -47,10 +65,13 @@
 - performance monitoring, tests, health checks
 - auto-scaling (horizontal), load tests
 
-
+A detailed analysis document is available at:
+ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 
 ## Code Maturity
 
+- move the agent logic outside of the server.py
+- move MCP tool and resource definition outside the main server config module
 - add multiple Makefile files for useful commands (for every component): docker build, running tests, ...
 - flexibility: mount and load the settings files from outside the container image. (or use ENV variables)
 - improve code quality: follow good practices. Zen of Python, DRY-principle, etc.

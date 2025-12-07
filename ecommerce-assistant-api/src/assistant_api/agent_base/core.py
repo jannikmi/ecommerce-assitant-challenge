@@ -36,12 +36,33 @@ class Agent:
         self, 
         session_id: str, 
         task_input: str, 
+        structured_input: Optional[BaseModel] = None,
         prompt_variables: Optional[Dict[str, Any]] = None
     ) -> AgentResponse:
         """
         Executes the agent for a given task and session.
+        
+        Args:
+            session_id: Unique identifier for the conversation session
+            task_input: The user's message/task input as a string
+            structured_input: Optional structured input (Pydantic model) with typed fields
+            prompt_variables: Optional dictionary of prompt variables (legacy, use structured_input instead)
+            
+        Returns:
+            AgentResponse with structured output, tool calls, and metadata
         """
+        # Merge structured input fields into prompt_variables
         prompt_variables = prompt_variables or {}
+        if structured_input is not None:
+            # Validate structured input matches expected input_model if specified
+            if self.spec.input_model and not isinstance(structured_input, self.spec.input_model):
+                raise AgentBaseError(
+                    f"Structured input must be instance of {self.spec.input_model.__name__}, "
+                    f"got {type(structured_input).__name__}"
+                )
+            # Extract all fields from structured input and add to prompt_variables
+            input_dict = structured_input.model_dump(exclude_none=True)
+            prompt_variables.update(input_dict)
         
         with trace_execution(f"agent_run_{self.spec.name}", session_id) as trace_id:
             try:

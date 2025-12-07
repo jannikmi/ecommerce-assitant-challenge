@@ -17,7 +17,7 @@ from assistant_api.agents.order_identification_agent import create_order_identif
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
 from assistant_api.agent_base.core import Agent
-from assistant_api.schemas.order_identification import OrderIdentificationResponse
+from assistant_api.schemas.order_identification import OrderIdentificationResponse, OrderIdentificationInput
 
 
 # Check if OPENAI_API_KEY is available using environs
@@ -120,7 +120,7 @@ async def test_order_identification_success(
     response = await agent.run(
         session_id=session_id,
         task_input=user_message,
-        prompt_variables={"user_id": "user123"}  # Use default user_id from mock DB
+        structured_input=OrderIdentificationInput(user_id="user123")  # Use default user_id from mock DB
     )
     
     response_data = response.response_data
@@ -181,7 +181,7 @@ async def test_multi_turn_identification(
         response = await agent.run(
             session_id=session_id,
             task_input=user_message,
-            prompt_variables={"user_id": "user123"}
+            structured_input=OrderIdentificationInput(user_id="user123")
         )
         final_response = response.response_data
         _assert_response_structure(final_response)
@@ -217,7 +217,7 @@ async def test_missing_information_handling(
     response = await agent.run(
         session_id=session_id,
         task_input=user_message,
-        prompt_variables={"user_id": "user123"}
+        structured_input=OrderIdentificationInput(user_id="user123")
     )
     
     response_data = response.response_data
@@ -259,7 +259,7 @@ async def test_error_scenarios(
     response = await agent.run(
         session_id=session_id,
         task_input=f"I want to find order {order_id}",
-        prompt_variables={"user_id": "user123"}
+        structured_input=OrderIdentificationInput(user_id="user123")
     )
     
     response_data = response.response_data
@@ -313,7 +313,7 @@ async def test_product_name_variations(
         response = await agent.run(
             session_id=f"{session_id}_{product_name}",
             task_input=f"Find my order for {product_name}",
-            prompt_variables={"user_id": "user123"}
+            structured_input=OrderIdentificationInput(user_id="user123")
         )
         
         response_data = response.response_data
@@ -334,7 +334,7 @@ async def test_tool_calls_logged(agent: Agent):
     response = await agent.run(
         session_id=session_id,
         task_input="Find my order for wireless headphones",
-        prompt_variables={"user_id": "user123"}
+        structured_input=OrderIdentificationInput(user_id="user123")
     )
     
     response_data = response.response_data
@@ -369,7 +369,7 @@ async def test_context_preservation_across_turns(agent: Agent):
     response1 = await agent.run(
         session_id=session_id,
         task_input="I bought some wireless headphones",
-        prompt_variables={"user_id": "user123"}
+        structured_input=OrderIdentificationInput(user_id="user123")
     )
     response1_data = response1.response_data
     _assert_response_structure(response1_data)
@@ -378,7 +378,7 @@ async def test_context_preservation_across_turns(agent: Agent):
     response2 = await agent.run(
         session_id=session_id,
         task_input="What's the order ID for that?",
-        prompt_variables={"user_id": "user123"}
+        structured_input=OrderIdentificationInput(user_id="user123")
     )
     response2_data = response2.response_data
     _assert_response_structure(response2_data)

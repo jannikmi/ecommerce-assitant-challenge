@@ -1,7 +1,20 @@
-"""Pydantic schemas for OrderIdentificationAgent structured output."""
+"""Pydantic schemas for OrderIdentificationAgent structured input and output."""
 
 from typing import Optional, Literal
 from pydantic import BaseModel, Field
+
+
+class OrderIdentificationInput(BaseModel):
+    """Structured input for OrderIdentificationAgent.
+    
+    This model defines the input parameters that can be provided to the agent.
+    The user_id is passed as a structured field rather than via prompt variables.
+    """
+    
+    user_id: str = Field(
+        ...,
+        description="The user ID to search orders for. Required for all order identification operations."
+    )
 
 
 class OrderIdentificationResponse(BaseModel):

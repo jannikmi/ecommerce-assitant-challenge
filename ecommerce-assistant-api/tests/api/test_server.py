@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from assistant_api.server import app
 from assistant_api.agent_base.core import Agent, AgentResponse
 from assistant_api.agent_base.exceptions import AgentBaseError, LLMError
-from assistant_api.schemas.order_cancellation import OrderCancellationResponse
-from assistant_api.schemas.order_identification import OrderIdentificationResponse
+from assistant_api.schemas.order_cancellation import OrderCancellationResponse, OrderCancellationInput
+from assistant_api.schemas.order_identification import OrderIdentificationResponse, OrderIdentificationInput
 
 
 @pytest.fixture
@@ -116,16 +116,19 @@ def test_chat_endpoint_success(client_with_agents, mock_identification_agent, mo
     assert data["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
     
     # Verify agents were called correctly
-    mock_identification_agent.run.assert_called_once_with(
-        session_id="test_session_123",
-        task_input="I want to cancel my order ORD-1234",
-        prompt_variables={"user_id": "user123"}
-    )
-    mock_cancellation_agent.run.assert_called_once_with(
-        session_id="test_session_123",
-        task_input="I want to cancel my order ORD-1234",
-        prompt_variables={"order_id": "ORD-1234"}
-    )
+    mock_identification_agent.run.assert_called_once()
+    call_kwargs = mock_identification_agent.run.call_args.kwargs
+    assert call_kwargs["session_id"] == "test_session_123"
+    assert call_kwargs["task_input"] == "I want to cancel my order ORD-1234"
+    assert isinstance(call_kwargs["structured_input"], OrderIdentificationInput)
+    assert call_kwargs["structured_input"].user_id == "user123"
+    
+    mock_cancellation_agent.run.assert_called_once()
+    call_kwargs = mock_cancellation_agent.run.call_args.kwargs
+    assert call_kwargs["session_id"] == "test_session_123"
+    assert call_kwargs["task_input"] == "I want to cancel my order ORD-1234"
+    assert isinstance(call_kwargs["structured_input"], OrderCancellationInput)
+    assert call_kwargs["structured_input"].order_id == "ORD-1234"
 
 
 def test_chat_endpoint_with_tool_call_error(client_with_agents, mock_identification_agent, mock_cancellation_agent):

@@ -15,7 +15,7 @@ from assistant_api.agent_base.spec import AgentSpec
 from assistant_api.agent_base.core import Agent
 from assistant_api.agent_base.tools import ToolRegistry
 from assistant_api.inference.llm_interface import LLMInterface
-from assistant_api.schemas.order_cancellation import OrderCancellationResponse
+from assistant_api.schemas.order_cancellation import OrderCancellationResponse, OrderCancellationInput
 from assistant_api.settings.llm import LLMSettings
 
 
@@ -42,6 +42,7 @@ def get_order_cancellation_agent_spec(llm_settings: LLMSettings) -> AgentSpec:
         description="Handles order cancellation requests by calling business logic tools to cancel identified orders",
         prompt_template=Path(__file__).parent.parent / "prompts" / "order_cancellation_agent.txt",
         response_model=OrderCancellationResponse,
+        input_model=OrderCancellationInput,
         tools=[
             "cancel_order",
             # Note: MCP resources (get_order_resource, get_user_orders_resource) 
