@@ -6,8 +6,15 @@ Disclaimers:
 - the current state of the code is NOT production-ready. see `backlog.md` for remaining todos
 - the content of this repository has been created with the help of coding agents
 
+## Priorisation Rationale
+
+- Reach a working E2E prototype as early as possible with minimal scope.
+- Agility: iterate to improve and extend
+- balance quality improvements with scope extensions
+
 
 ## Design Decisions
+
 
 - no hardcoded business logic in the prompts
 - handling the actual business logic must not be left to the probabilistic agent, but rather be handled by deterministic and well-tested code found in `src/business` check the existing code and change it if necessary
@@ -22,3 +29,108 @@ Disclaimers:
 - single component agent service (not separating the different agents into separate microservices)
 - use MCP with mock logic to mock APIs. lifespan to ensure session handling
 - implement find_order_by_product with fuzzy matching: use the thefuzz library (formerly fuzzywuzzy) which uses Levenshtein Distance to calculate differences between sequences. improvement in the backlog
+- multi-stage docker files with non root user for security
+
+Folder Structure:
+- separate prompt
+- separate schemas
+
+## How to run the system
+
+Instructions on how to build and run the system.
+
+
+### Building the Docker Image
+
+Build the Docker image including the :
+
+```bash
+docker build -t ecommerce-assistant .
+```
+
+### Running with Docker
+
+Run the container with required environment variables:
+
+```bash
+docker run -d \
+  -p 8000:8000 \
+  -e OPENAI_API_KEY=your-api-key-here \
+  --name ecommerce-assistant \
+  ecommerce-assistant
+```
+
+### Running with Docker Compose
+
+For local development, use docker-compose:
+
+1. Create a `.env` file with your environment variables:
+   ```
+   OPENAI_API_KEY=your-api-key-here
+   ```
+   
+   Note: Other settings (model, temperature, etc.) are handled by the Settings classes in the code and have defaults. They can be overridden via environment variables if needed, but are not required.
+
+2. Start the service:
+   ```bash
+   docker-compose up -d
+   ```
+
+3. View logs:
+   ```bash
+   docker-compose logs -f
+   ```
+
+4. Stop the service:
+   ```bash
+   docker-compose down
+   ```
+
+### Environment Variables
+
+- `OPENAI_API_KEY` (required) - OpenAI API key for LLM access
+
+Other settings are handled by the `Settings` classes in the code (see `src/settings/`) and have sensible defaults.
+
+### Health Check
+
+The container includes a health check endpoint at `/health`. You can verify the service is running:
+
+```bash
+curl http://localhost:8000/health
+```
+
+The Docker health check automatically monitors this endpoint.
+
+## Docker Testing
+
+The project includes comprehensive Docker container tests to verify containerization behavior.
+
+### Prerequisites
+
+- Docker daemon must be running
+- `OPENAI_API_KEY` environment variable set (for API endpoint tests)
+- `docker` Python package installed (included in dev dependencies)
+
+### Running Docker Tests
+
+Run all Docker tests:
+
+```bash
+pytest tests/docker/ -v
+```
+
+Run only direct Docker tests:
+
+```bash
+pytest tests/docker/test_docker.py -v
+```
+
+Run only Docker Compose tests:
+
+```bash
+pytest tests/docker/test_docker_compose.py -v
+```
+
+See the test module docstrings for detailed information about what each test verifies.
+

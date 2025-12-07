@@ -2,30 +2,29 @@
 
 ## Core task
 
-- plan minimal scope. implement. test
+
 - containerisation: Dockerfile
 - docker-compose.yml to package and run the solution
-- microservice architecture: separating MCP servers, cache to be reused, 
 - readme: Clear instructions on how to build and run the system
-
+- separation of concerns: agent_base _prepare_tools(self). move to tool registry
+- refactoring architecture. improve separation of concerns: session middleware. pass message history to agent. make agent agnostic of the session cache logic.
 - ensure only orders of the user are accessible. guaranteed "client separation"
 - ToolRegistry.execute_tool error handling
 - simplify generate_response JSON schema additionalProperties handling
+- microservice architecture: separating MCP servers, cache to be reused, 
+
 - multi-agent architecture: a primary orchestrator delegates tasks to specialized components. separate MCP clients
-
     - Order Tracking Policy:
-    ○ The system must ask the user for an order ID and validate that it's in the format ORD-XXXX (e.g., ORD-1234).
-    ○ It should interact with a mock API to retrieve and provide the order's status and estimated delivery date.
-
+        ○ The system must ask the user for an order ID and validate that it's in the format ORD-XXXX (e.g., ORD-1234).
+        ○ It should interact with a mock API to retrieve and provide the order's status and estimated delivery date.
     - Product Information Policy:
-    ○ The system must be able to answer frequently asked questions or product-specific queries by retrieving information from a knowledge base.
-    ○ implement this with a simple JSON document containing Q&A pairs and string search 
-    In the first iteration the RAG agent should return a static answer. Will be implemented later. 
-    Keep the knowledge extraction solution simple. Document the prototype stage. Left to be replaced by a proper RAG system later.
+        ○ The system must be able to answer frequently asked questions or product-specific queries by retrieving information from a knowledge base.
+        ○ implement this with a simple JSON document containing Q&A pairs and string search 
+        In the first iteration the RAG agent should return a static answer. Will be implemented later. 
+        Keep the knowledge extraction solution simple. Document the prototype stage. Left to be replaced by a proper RAG system later.
 
 
 - architecture diagram
-- refactoring architecture. improve separation of concerns: session middleware. pass message history to agent. make agent agnostic of the session cache logic.
 - revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
 
 
@@ -35,6 +34,7 @@
 
 
 ## Requirements for Production
+
 
 - retry logic
 - staging concept: testing against a real but not production environment
@@ -48,15 +48,19 @@
 - evaluation. test differen multi turn conversation scenarios. automated scoring LLM as a judge
 - guardrailing and evaluation thereof
 - full observability
+- performance monitoring, tests, health checks
+- auto-scaling (horizontal), load tests
 
 
 
 ## Code Maturity
 
+- flexibility: mount and load the settings files from outside the container image. (or use ENV variables)
 - improve code quality: follow good practices. Zen of Python, DRY-principle, etc.
 - dedicated prompt versioning
 - improved naming, e.g. schemas.mcp_tools is too generic
 - config module for paths
+- use templating engine/library like Jinja2
 - MCP inspector. For swagger
 - pre-commit hooks (linting)
 - mypy typechecking (enforced via pre-commit hook)
@@ -83,4 +87,5 @@
 - support multi-task inputs
 - support nested task inputs
 - Agent to simulate user interactions. synthetic test generation
+- scalability: consider separating each specialised agent into its own microservice. consider inter agent messaging overhead.
 - additional creative features

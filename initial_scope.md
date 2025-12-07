@@ -1,5 +1,6 @@
 
-Task description:
+Initial prototype scope
+
 
 # E-commerce Assistant
 

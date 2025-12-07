@@ -22,10 +22,16 @@ async def lifespan(app: FastAPI):
     """Lifespan context manager for FastAPI app startup and shutdown."""
     # Startup: Initialize global agent instance
     logger.info("Initializing agent and LLM client...")
+    agent = None
     try:
         llm_settings = LLMSettings()
         llm = OpenAIClient(llm_settings)
         agent = create_order_cancellation_agent(llm)
+        
+        # Start the tool registry to connect to MCP server
+        logger.info("Starting MCP tool registry...")
+        await agent.tool_registry.start()
+        
         app.state.agent = agent
         logger.info("Agent initialized successfully")
     except Exception as e:
@@ -34,10 +40,14 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # Shutdown: Cleanup if needed
+    # Shutdown: Cleanup MCP connections
     logger.info("Shutting down...")
-    # Agent and LLM client are stateless, but MCP connections may need cleanup
-    # For now, no explicit cleanup needed as MCP clients handle their own lifecycle
+    if agent:
+        try:
+            await agent.tool_registry.stop()
+            logger.info("MCP tool registry stopped")
+        except Exception as e:
+            logger.warning(f"Error stopping tool registry: {e}", exc_info=True)
 
 
 app = FastAPI(
