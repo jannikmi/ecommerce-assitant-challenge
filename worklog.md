@@ -45,7 +45,7 @@ working time:
 17:30 - 18:00 30m break
 18:00 adding orchestrator agent
 18:35 - 19:10 35m break
-19:10 
+19:10 refactoring
 
 breaks: 
 working time: 

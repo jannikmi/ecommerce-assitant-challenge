@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from assistant_api.server import app
 from assistant_api.agent_base.core import Agent, AgentResponse
 from assistant_api.agent_base.exceptions import AgentBaseError, LLMError
-from assistant_api.schemas.order_cancellation import OrderCancellationResponse, OrderCancellationInput
 from assistant_api.schemas.order_identification import OrderIdentificationResponse, OrderIdentificationInput
+from assistant_api.schemas.orchestrator import OrchestratorResponse, OrchestratorInput
 
 
 @pytest.fixture
@@ -19,29 +19,26 @@ def mock_identification_agent():
 
 
 @pytest.fixture
-def mock_cancellation_agent():
-    """Create a mock cancellation agent for testing."""
+def mock_orchestrator_agent():
+    """Create a mock orchestrator agent for testing."""
     agent = AsyncMock(spec=Agent)
     return agent
 
 
 @pytest.fixture
-def client_with_agents(mock_identification_agent, mock_cancellation_agent):
-    """Create a test client with mocked agents in app state."""
-    # Set both agents in app state before creating the client
-    app.state.identification_agent = mock_identification_agent
-    app.state.cancellation_agent = mock_cancellation_agent
+def client_with_agents(mock_orchestrator_agent):
+    """Create a test client with mocked orchestrator agent in app state."""
+    # Set orchestrator agent in app state before creating the client
+    app.state.orchestrator_agent = mock_orchestrator_agent
     return TestClient(app)
 
 
 @pytest.fixture
 def client_without_agents():
     """Create a test client without agents (for error testing)."""
-    # Remove agents from app state if they exist
-    if hasattr(app.state, "identification_agent"):
-        delattr(app.state, "identification_agent")
-    if hasattr(app.state, "cancellation_agent"):
-        delattr(app.state, "cancellation_agent")
+    # Remove orchestrator agent from app state if it exists
+    if hasattr(app.state, "orchestrator_agent"):
+        delattr(app.state, "orchestrator_agent")
     return TestClient(app)
 
 
@@ -52,53 +49,29 @@ def test_health_endpoint(client_with_agents):
     assert response.json() == {"status": "healthy"}
 
 
-def test_chat_endpoint_success(client_with_agents, mock_identification_agent, mock_cancellation_agent):
+def test_chat_endpoint_success(client_with_agents, mock_orchestrator_agent):
     """Test successful chat endpoint request with complete workflow."""
-    # Setup mock identification agent response
-    mock_identification_response_data = OrderIdentificationResponse(
-        status="success",
-        message="Order ORD-1234 identified.",
-        order_id="ORD-1234",
-        requires_order_id=False,
-        requires_product_name=False
+    # Setup mock orchestrator agent response
+    mock_orchestrator_response_data = OrchestratorResponse(
+        intent="order_cancellation",
+        message="Your order ORD-1234 has been cancelled successfully.",
+        action_taken="trigger_order_cancellation",
     )
     
-    mock_identification_response = AgentResponse(
-        response_data=mock_identification_response_data,
-        agent_name="OrderIdentificationAgent",
+    mock_orchestrator_response = AgentResponse(
+        response_data=mock_orchestrator_response_data,
+        agent_name="OrchestratorAgent",
         tool_calls=[
             {
-                "tool": "find_order_by_product",
-                "input": {"productName": "headphones"},
-                "result": {"orderId": "ORD-1234"},
+                "tool": "trigger_order_cancellation",
+                "input": {"user_id": "user123", "order_id": "ORD-1234"},
+                "result": {"status": "success", "message": "Order cancelled", "order_id": "ORD-1234"},
                 "id": "call_1"
             }
         ]
     )
     
-    # Setup mock cancellation agent response
-    mock_cancellation_response_data = OrderCancellationResponse(
-        status="success",
-        message="Your order ORD-1234 has been cancelled successfully.",
-        order_id="ORD-1234",
-        cancellation_result={"status": "cancelled", "refunded": True}
-    )
-    
-    mock_cancellation_response = AgentResponse(
-        response_data=mock_cancellation_response_data,
-        agent_name="OrderCancellationAgent",
-        tool_calls=[
-            {
-                "tool": "cancel_order",
-                "input": {"orderId": "ORD-1234"},
-                "result": {"status": "cancelled", "refunded": True},
-                "id": "call_2"
-            }
-        ]
-    )
-    
-    mock_identification_agent.run.return_value = mock_identification_response
-    mock_cancellation_agent.run.return_value = mock_cancellation_response
+    mock_orchestrator_agent.run.return_value = mock_orchestrator_response
     
     # Make request
     request_data = {
@@ -111,66 +84,42 @@ def test_chat_endpoint_success(client_with_agents, mock_identification_agent, mo
     assert response.status_code == 200
     data = response.json()
     assert data["response"] == "Your order ORD-1234 has been cancelled successfully."
-    assert data["agent"] == "OrderCancellationAgent"
-    assert len(data["tool_calls"]) == 2  # Both agents' tool calls combined
-    assert data["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
+    assert data["agent"] == "OrchestratorAgent"
+    assert len(data["tool_calls"]) == 1
+    assert data["handover"] is None
     
-    # Verify agents were called correctly
-    mock_identification_agent.run.assert_called_once()
-    call_kwargs = mock_identification_agent.run.call_args.kwargs
+    # Verify orchestrator agent was called correctly
+    mock_orchestrator_agent.run.assert_called_once()
+    call_kwargs = mock_orchestrator_agent.run.call_args.kwargs
     assert call_kwargs["session_id"] == "test_session_123"
     assert call_kwargs["task_input"] == "I want to cancel my order ORD-1234"
-    assert isinstance(call_kwargs["structured_input"], OrderIdentificationInput)
+    assert isinstance(call_kwargs["structured_input"], OrchestratorInput)
     assert call_kwargs["structured_input"].user_id == "user123"
-    
-    mock_cancellation_agent.run.assert_called_once()
-    call_kwargs = mock_cancellation_agent.run.call_args.kwargs
-    assert call_kwargs["session_id"] == "test_session_123"
-    assert call_kwargs["task_input"] == "I want to cancel my order ORD-1234"
-    assert isinstance(call_kwargs["structured_input"], OrderCancellationInput)
-    assert call_kwargs["structured_input"].order_id == "ORD-1234"
 
 
-def test_chat_endpoint_with_tool_call_error(client_with_agents, mock_identification_agent, mock_cancellation_agent):
+def test_chat_endpoint_with_tool_call_error(client_with_agents, mock_orchestrator_agent):
     """Test chat endpoint when cancellation tool call has an error."""
-    # Setup mock identification agent response (succeeds)
-    mock_identification_response_data = OrderIdentificationResponse(
-        status="success",
-        message="Order ORD-1234 identified.",
-        order_id="ORD-1234",
-        requires_order_id=False,
-        requires_product_name=False
-    )
-    
-    mock_identification_response = AgentResponse(
-        response_data=mock_identification_response_data,
-        agent_name="OrderIdentificationAgent",
-        tool_calls=[]
-    )
-    
-    # Setup mock cancellation agent response with tool error
-    mock_cancellation_response_data = OrderCancellationResponse(
-        status="error",
+    # Setup mock orchestrator agent response with tool error
+    mock_orchestrator_response_data = OrchestratorResponse(
+        intent="order_cancellation",
         message="Failed to cancel the order. Please try again later.",
-        order_id="ORD-1234",
-        cancellation_result=None
+        action_taken="trigger_order_cancellation",
     )
     
-    mock_cancellation_response = AgentResponse(
-        response_data=mock_cancellation_response_data,
-        agent_name="OrderCancellationAgent",
+    mock_orchestrator_response = AgentResponse(
+        response_data=mock_orchestrator_response_data,
+        agent_name="OrchestratorAgent",
         tool_calls=[
             {
-                "tool": "cancel_order",
-                "input": {"orderId": "ORD-1234"},
+                "tool": "trigger_order_cancellation",
+                "input": {"user_id": "user123", "order_id": "ORD-1234"},
                 "error": "Order not found",
                 "id": "call_123"
             }
         ]
     )
     
-    mock_identification_agent.run.return_value = mock_identification_response
-    mock_cancellation_agent.run.return_value = mock_cancellation_response
+    mock_orchestrator_agent.run.return_value = mock_orchestrator_response
     
     # Make request
     request_data = {
@@ -184,7 +133,7 @@ def test_chat_endpoint_with_tool_call_error(client_with_agents, mock_identificat
     data = response.json()
     assert data["response"] == "Failed to cancel the order. Please try again later."
     assert len(data["tool_calls"]) == 1
-    assert data["tool_calls"][0]["tool"] == "cancel_order"
+    assert data["tool_calls"][0]["tool"] == "trigger_order_cancellation"
     assert data["tool_calls"][0]["result"] == {"error": "Order not found"}
 
 
@@ -204,7 +153,7 @@ def test_chat_endpoint_invalid_request(client_with_agents):
 
 
 def test_chat_endpoint_agent_not_initialized(client_without_agents):
-    """Test chat endpoint when agents are not initialized."""
+    """Test chat endpoint when orchestrator agent is not initialized."""
     request_data = {
         "session_id": "test_session_123",
         "message": "Hello"
@@ -212,12 +161,12 @@ def test_chat_endpoint_agent_not_initialized(client_without_agents):
     response = client_without_agents.post("/chat", json=request_data)
     
     assert response.status_code == 500
-    assert "Agents not initialized" in response.json()["detail"]
+    assert "not initialized" in response.json()["detail"]
 
 
-def test_chat_endpoint_agent_error(client_with_agents, mock_identification_agent, mock_cancellation_agent):
-    """Test chat endpoint when identification agent raises AgentBaseError."""
-    mock_identification_agent.run.side_effect = AgentBaseError("Agent execution failed")
+def test_chat_endpoint_agent_error(client_with_agents, mock_orchestrator_agent):
+    """Test chat endpoint when orchestrator agent raises AgentBaseError."""
+    mock_orchestrator_agent.run.side_effect = AgentBaseError("Agent execution failed")
     
     request_data = {
         "session_id": "test_session_123",
@@ -229,9 +178,9 @@ def test_chat_endpoint_agent_error(client_with_agents, mock_identification_agent
     assert "Agent execution failed" in response.json()["detail"]
 
 
-def test_chat_endpoint_llm_error(client_with_agents, mock_identification_agent, mock_cancellation_agent):
-    """Test chat endpoint when identification agent raises LLMError."""
-    mock_identification_agent.run.side_effect = LLMError("LLM API error")
+def test_chat_endpoint_llm_error(client_with_agents, mock_orchestrator_agent):
+    """Test chat endpoint when orchestrator agent raises LLMError."""
+    mock_orchestrator_agent.run.side_effect = LLMError("LLM API error")
     
     request_data = {
         "session_id": "test_session_123",
@@ -243,9 +192,9 @@ def test_chat_endpoint_llm_error(client_with_agents, mock_identification_agent, 
     assert "LLM error" in response.json()["detail"]
 
 
-def test_chat_endpoint_unexpected_error(client_with_agents, mock_identification_agent, mock_cancellation_agent):
-    """Test chat endpoint when identification agent raises unexpected exception."""
-    mock_identification_agent.run.side_effect = ValueError("Unexpected error")
+def test_chat_endpoint_unexpected_error(client_with_agents, mock_orchestrator_agent):
+    """Test chat endpoint when orchestrator agent raises unexpected exception."""
+    mock_orchestrator_agent.run.side_effect = ValueError("Unexpected error")
     
     request_data = {
         "session_id": "test_session_123",
@@ -257,24 +206,22 @@ def test_chat_endpoint_unexpected_error(client_with_agents, mock_identification_
     assert "Internal server error" in response.json()["detail"]
 
 
-def test_chat_endpoint_needs_info(client_with_agents, mock_identification_agent, mock_cancellation_agent):
-    """Test chat endpoint when identification agent needs more information."""
-    # Setup mock identification agent response asking for order ID
-    mock_identification_response_data = OrderIdentificationResponse(
-        status="needs_info",
+def test_chat_endpoint_needs_info(client_with_agents, mock_orchestrator_agent):
+    """Test chat endpoint when orchestrator agent needs more information."""
+    # Setup mock orchestrator agent response asking for order ID
+    mock_orchestrator_response_data = OrchestratorResponse(
+        intent="order_cancellation",
         message="I'd be happy to help you cancel your order. Could you please provide your order ID?",
-        order_id=None,
-        requires_order_id=True,
-        requires_product_name=False
+        action_taken=None,
     )
     
-    mock_identification_response = AgentResponse(
-        response_data=mock_identification_response_data,
-        agent_name="OrderIdentificationAgent",
+    mock_orchestrator_response = AgentResponse(
+        response_data=mock_orchestrator_response_data,
+        agent_name="OrchestratorAgent",
         tool_calls=[]
     )
     
-    mock_identification_agent.run.return_value = mock_identification_response
+    mock_orchestrator_agent.run.return_value = mock_orchestrator_response
     
     # Make request
     request_data = {
@@ -287,58 +234,34 @@ def test_chat_endpoint_needs_info(client_with_agents, mock_identification_agent,
     assert response.status_code == 200
     data = response.json()
     assert data["response"] == "I'd be happy to help you cancel your order. Could you please provide your order ID?"
-    assert data["agent"] == "OrderIdentificationAgent"
+    assert data["agent"] == "OrchestratorAgent"
     assert len(data["tool_calls"]) == 0
-    assert data["handover"] is None  # No handover when identification needs info
+    assert data["handover"] is None
 
 
-def test_chat_endpoint_multiple_tool_calls(client_with_agents, mock_identification_agent, mock_cancellation_agent):
-    """Test chat endpoint with multiple tool calls from both agents."""
-    # Setup mock identification agent response with tool call
-    mock_identification_response_data = OrderIdentificationResponse(
-        status="success",
-        message="Order ORD-1234 identified.",
-        order_id="ORD-1234",
-        requires_order_id=False,
-        requires_product_name=False
+def test_chat_endpoint_multiple_tool_calls(client_with_agents, mock_orchestrator_agent):
+    """Test chat endpoint with multiple tool calls from orchestrator agent."""
+    # Setup mock orchestrator agent response with tool calls
+    mock_orchestrator_response_data = OrchestratorResponse(
+        intent="order_cancellation",
+        message="Order cancelled successfully.",
+        action_taken="trigger_order_cancellation",
     )
     
-    mock_identification_response = AgentResponse(
-        response_data=mock_identification_response_data,
-        agent_name="OrderIdentificationAgent",
+    mock_orchestrator_response = AgentResponse(
+        response_data=mock_orchestrator_response_data,
+        agent_name="OrchestratorAgent",
         tool_calls=[
             {
-                "tool": "find_order_by_product",
-                "input": {"productName": "headphones"},
-                "result": {"orderId": "ORD-1234"},
+                "tool": "trigger_order_cancellation",
+                "input": {"user_id": "user123", "product_name": "headphones"},
+                "result": {"status": "success", "message": "Order cancelled", "order_id": "ORD-1234"},
                 "id": "call_1"
             }
         ]
     )
     
-    # Setup mock cancellation agent response with tool call
-    mock_cancellation_response_data = OrderCancellationResponse(
-        status="success",
-        message="Order cancelled successfully.",
-        order_id="ORD-1234",
-        cancellation_result={"status": "cancelled", "refunded": True}
-    )
-    
-    mock_cancellation_response = AgentResponse(
-        response_data=mock_cancellation_response_data,
-        agent_name="OrderCancellationAgent",
-        tool_calls=[
-            {
-                "tool": "cancel_order",
-                "input": {"orderId": "ORD-1234"},
-                "result": {"status": "cancelled", "refunded": True},
-                "id": "call_2"
-            }
-        ]
-    )
-    
-    mock_identification_agent.run.return_value = mock_identification_response
-    mock_cancellation_agent.run.return_value = mock_cancellation_response
+    mock_orchestrator_agent.run.return_value = mock_orchestrator_response
     
     # Make request
     request_data = {
@@ -350,8 +273,7 @@ def test_chat_endpoint_multiple_tool_calls(client_with_agents, mock_identificati
     # Verify response
     assert response.status_code == 200
     data = response.json()
-    assert len(data["tool_calls"]) == 2  # Combined from both agents
-    assert data["tool_calls"][0]["tool"] == "find_order_by_product"
-    assert data["tool_calls"][1]["tool"] == "cancel_order"
-    assert data["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
+    assert len(data["tool_calls"]) == 1
+    assert data["tool_calls"][0]["tool"] == "trigger_order_cancellation"
+    assert data["handover"] is None
 

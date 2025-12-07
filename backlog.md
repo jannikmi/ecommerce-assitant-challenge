@@ -3,7 +3,7 @@
 ## Core task
 
 
-- multi-agent architecture: a primary orchestrator delegates tasks to specialized components. separate MCP clients
+- multi-agent architecture: a primary orchestrator delegates tasks to specialized components. 
     - Order Tracking Policy:
         ○ The system must ask the user for an order ID and validate that it's in the format ORD-XXXX (e.g., ORD-1234).
         ○ It should interact with a mock API to retrieve and provide the order's status and estimated delivery date.
@@ -13,12 +13,14 @@
         In the first iteration the RAG agent should return a static answer. Will be implemented later. 
         Keep the knowledge extraction solution simple. Document the prototype stage. Left to be replaced by a proper RAG system later.
 
+- allow answering non product related frequently asked questions
 - architecture diagram
 - revisit order id validation. test using pydantic validator surfacing any validation error to the user
 - revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
 
 
 ## edge cases
+
 
 - clarify intended behavior is user specifies both product and order id. which one should have precedence?
 - support multiple orders contain the same or similar product. ask the user for selecting one
@@ -46,6 +48,7 @@ ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 
 ## Requirements for Production
 
+- separate MCP clients for the different agents
 - microservice architecture: separate caching service. use redis? required for horizontally scaling the agent service
 - separation of concerns: agent_base _prepare_tools(self). move to tool registry
 - refactoring architecture. improve separation of concerns: session middleware. pass message history to agent. make agent agnostic of the session cache logic.
@@ -92,6 +95,7 @@ ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 - robustness: include instruction to generate schema in prompts?
 - Use `typing.Protocol` for structural subtyping instead of ABC
 - use FastAPI health endpoint in docker compose healtchecks
+- parameterise the orchestrator agent tests. apply the DRY principle
 
 
 

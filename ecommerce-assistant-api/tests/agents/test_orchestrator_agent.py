@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 from assistant_api.agents.orchestrator_agent import create_orchestrator_agent
 from assistant_api.agents.order_identification_agent import create_order_identification_agent
-from assistant_api.agents.order_cancellation_agent import create_order_cancellation_agent
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
 from assistant_api.rag.service import RAGService
@@ -48,23 +47,6 @@ async def identification_agent(llm_settings):
     """Create OrderIdentificationAgent instance with MCP server connection."""
     llm = OpenAIClient(llm_settings)
     agent_instance = create_order_identification_agent(llm)
-    
-    await agent_instance.tool_registry.start()
-    
-    yield agent_instance
-    
-    try:
-        await agent_instance.tool_registry.stop()
-    except Exception as e:
-        import logging
-        logging.warning(f"Error during tool registry cleanup: {e}")
-
-
-@pytest.fixture
-async def cancellation_agent(llm_settings):
-    """Create OrderCancellationAgent instance with MCP server connection."""
-    llm = OpenAIClient(llm_settings)
-    agent_instance = create_order_cancellation_agent(llm)
     
     await agent_instance.tool_registry.start()
     
@@ -112,13 +94,12 @@ async def rag_service(llm_settings):
 
 
 @pytest.fixture
-async def orchestrator_agent(llm_settings, identification_agent, cancellation_agent, rag_service):
+async def orchestrator_agent(llm_settings, identification_agent, rag_service):
     """Create OrchestratorAgent instance with all dependencies."""
     llm = OpenAIClient(llm_settings)
     agent_instance = create_orchestrator_agent(
         llm=llm,
         identification_agent=identification_agent,
-        cancellation_agent=cancellation_agent,
         rag_service=rag_service
     )
     

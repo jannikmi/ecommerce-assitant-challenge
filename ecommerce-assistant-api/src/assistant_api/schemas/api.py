@@ -34,6 +34,6 @@ class ChatResponse(BaseModel):
     )
     handover: Optional[str] = Field(
         None,
-        description="Agent handover information, e.g., 'OrchestratorAgent → OrderCancellationAgent'"
+        description="Agent handover information (not currently used)"
     )
 

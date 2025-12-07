@@ -91,7 +91,6 @@ def get_orchestrator_agent_spec(llm_settings: LLMSettings) -> AgentSpec:
 def create_orchestrator_agent(
     llm: LLMInterface,
     identification_agent: Agent,
-    cancellation_agent: Agent,
     rag_service: Any,  # RAGService type
 ) -> Agent:
     """
@@ -109,7 +108,6 @@ def create_orchestrator_agent(
     Args:
         llm: The LLM interface to use for generating responses
         identification_agent: OrderIdentificationAgent instance (used by orchestrator tools)
-        cancellation_agent: OrderCancellationAgent instance (used by orchestrator tools)
         rag_service: RAGService instance (used by orchestrator tools)
         
     Returns:
@@ -154,7 +152,7 @@ def create_orchestrator_agent(
             product_name=product_name,
             order_id=order_id,
             identification_agent=identification_agent,
-            cancellation_agent=cancellation_agent,
+            tool_registry=tool_registry,
         )
     
     tool_registry.register_local_tool(

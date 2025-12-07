@@ -10,7 +10,6 @@ from httpx import AsyncClient, ASGITransport
 from assistant_api.server import app
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
-from assistant_api.agents.order_cancellation_agent import create_order_cancellation_agent
 from assistant_api.agents.order_identification_agent import create_order_identification_agent
 from assistant_api.agents.orchestrator_agent import create_orchestrator_agent
 from assistant_api.rag.service import RAGService
@@ -32,12 +31,10 @@ async def orchestrator_agent_setup():
     llm_settings = LLMSettings()
     llm = OpenAIClient(llm_settings)
     
-    # Create identification and cancellation agents (used by orchestrator tools)
+    # Create identification agent (used by orchestrator tools)
     identification_agent = create_order_identification_agent(llm)
-    cancellation_agent = create_order_cancellation_agent(llm)
     
     await identification_agent.tool_registry.start()
-    await cancellation_agent.tool_registry.start()
     
     # Create RAGService
     rag_tool_registry = ToolRegistry()
@@ -63,7 +60,6 @@ async def orchestrator_agent_setup():
     orchestrator_agent = create_orchestrator_agent(
         llm=llm,
         identification_agent=identification_agent,
-        cancellation_agent=cancellation_agent,
         rag_service=rag_service
     )
     
@@ -72,7 +68,6 @@ async def orchestrator_agent_setup():
     yield {
         "orchestrator_agent": orchestrator_agent,
         "identification_agent": identification_agent,
-        "cancellation_agent": cancellation_agent,
         "rag_service": rag_service,
     }
     
@@ -80,7 +75,6 @@ async def orchestrator_agent_setup():
     try:
         await orchestrator_agent.tool_registry.stop()
         await identification_agent.tool_registry.stop()
-        await cancellation_agent.tool_registry.stop()
         await rag_tool_registry.stop()
     except Exception:
         # Ignore cleanup errors
@@ -93,7 +87,6 @@ async def client_with_real_agent(orchestrator_agent_setup):
     # Set the orchestrator agent and dependencies in app state (matching server setup)
     app.state.orchestrator_agent = orchestrator_agent_setup["orchestrator_agent"]
     app.state.identification_agent = orchestrator_agent_setup["identification_agent"]
-    app.state.cancellation_agent = orchestrator_agent_setup["cancellation_agent"]
     app.state.rag_service = orchestrator_agent_setup["rag_service"]
     
     async with AsyncClient(

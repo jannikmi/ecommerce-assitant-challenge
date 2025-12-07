@@ -1,9 +1,9 @@
 """End-to-end integration tests for multi-agent workflow.
 
 These tests verify the complete workflow through the server API:
-- OrderIdentificationAgent identifies orders
-- OrderCancellationAgent cancels identified orders
-- Multi-turn conversations across both agents
+- OrchestratorAgent handles order cancellation requests
+- Order identification and cancellation via orchestrator tools
+- Multi-turn conversations
 - Error handling and edge cases
 """
 
@@ -15,7 +15,10 @@ from assistant_api.server import app
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
 from assistant_api.agents.order_identification_agent import create_order_identification_agent
-from assistant_api.agents.order_cancellation_agent import create_order_cancellation_agent
+from assistant_api.agents.orchestrator_agent import create_orchestrator_agent
+from assistant_api.rag.service import RAGService
+from assistant_api.agent_base.tools import ToolRegistry
+from pathlib import Path
 
 # Check if OPENAI_API_KEY is available
 env = Env()
@@ -33,21 +36,47 @@ async def real_agents():
     llm = OpenAIClient(llm_settings)
     
     identification_agent = create_order_identification_agent(llm)
-    cancellation_agent = create_order_cancellation_agent(llm)
-    
-    # Start the tool registries to connect to MCP server
     await identification_agent.tool_registry.start()
-    await cancellation_agent.tool_registry.start()
+    
+    # Create RAGService
+    rag_tool_registry = ToolRegistry()
+    import os
+    mcp_server_url = os.getenv("MCP_SERVER_URL")
+    if not mcp_server_url:
+        mcp_service_name = os.getenv("MCP_SERVICE_NAME", "ecommerce-business-mcp")
+        mcp_port = os.getenv("MCP_PORT", "3000")
+        mcp_path = os.getenv("MCP_PATH", "/mcp")
+        mcp_server_url = f"http://{mcp_service_name}:{mcp_port}{mcp_path}"
+    
+    rag_tool_registry.register_mcp_server(mcp_server_url)
+    await rag_tool_registry.start()
+    
+    product_info_prompt_path = Path(__file__).parent.parent.parent / "src" / "assistant_api" / "prompts" / "product_information.txt"
+    rag_service = RAGService(
+        llm=llm,
+        tool_registry=rag_tool_registry,
+        prompt_template_path=product_info_prompt_path
+    )
+    
+    # Create orchestrator agent
+    orchestrator_agent = create_orchestrator_agent(
+        llm=llm,
+        identification_agent=identification_agent,
+        rag_service=rag_service
+    )
+    await orchestrator_agent.tool_registry.start()
     
     yield {
+        "orchestrator_agent": orchestrator_agent,
         "identification_agent": identification_agent,
-        "cancellation_agent": cancellation_agent
+        "rag_service": rag_service,
     }
     
     # Cleanup
     try:
+        await orchestrator_agent.tool_registry.stop()
         await identification_agent.tool_registry.stop()
-        await cancellation_agent.tool_registry.stop()
+        await rag_tool_registry.stop()
     except Exception:
         # Ignore cleanup errors
         pass
@@ -57,8 +86,9 @@ async def real_agents():
 async def client_with_real_agents(real_agents):
     """Create an async test client with real agents in app state."""
     # Set the real agents in app state
+    app.state.orchestrator_agent = real_agents["orchestrator_agent"]
     app.state.identification_agent = real_agents["identification_agent"]
-    app.state.cancellation_agent = real_agents["cancellation_agent"]
+    app.state.rag_service = real_agents["rag_service"]
     
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -103,17 +133,9 @@ async def test_complete_workflow_success(
     assert "tool_calls" in data
     assert "handover" in data
     
-    # Verify agent name (should be OrderCancellationAgent after handover)
-    # Note: For product name lookups, identification might not always succeed immediately
-    # If identification succeeded, we should get OrderCancellationAgent
-    # If identification needs more info, we get OrderIdentificationAgent
-    if data["agent"] == "OrderCancellationAgent":
-        # Successful workflow - verify handover occurred
-        assert data["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
-    else:
-        # Identification needs more info - this is acceptable for product name lookups
-        assert data["agent"] == "OrderIdentificationAgent"
-        assert data["handover"] is None
+    # Verify agent name (should be OrchestratorAgent)
+    # The orchestrator handles order cancellation via tools
+    assert data["agent"] == "OrchestratorAgent"
     
     # Verify response contains a message
     assert isinstance(data["response"], str)
@@ -123,10 +145,9 @@ async def test_complete_workflow_success(
     assert isinstance(data["tool_calls"], list)
     
     # Verify tool calls based on workflow outcome
-    if data["agent"] == "OrderCancellationAgent":
-        # Successful workflow - should have tool calls
-        assert len(data["tool_calls"]) > 0, "Tool calls should be present when cancellation agent is used"
-        # Successful workflow - should have cancel_order tool called
+    # Orchestrator should have tool calls for cancellation
+    assert len(data["tool_calls"]) > 0, "Tool calls should be present when orchestrator handles cancellation"
+    # Should have trigger_order_cancellation tool called
         tool_names = [tc.get("tool", "") for tc in data["tool_calls"]]
         has_cancellation_tool = any("cancel_order" in name for name in tool_names)
         assert has_cancellation_tool, "cancel_order tool should have been called when cancellation agent is used"
@@ -223,29 +244,23 @@ async def test_workflow_error_scenarios(
     }
     expected_error_code = error_code_map.get(expected_error_keyword)
     
-    if data["agent"] == "OrderCancellationAgent":
-        # Identification succeeded, cancellation attempted (may have failed)
-        assert data["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
-        
-        # Find the cancel_order tool call and verify its error_code
-        cancel_tool_call = None
-        for tc in data["tool_calls"]:
-            if tc.get("tool") == "cancel_order":
-                cancel_tool_call = tc
-                break
-        
-        if cancel_tool_call:
-            tool_result = cancel_tool_call.get("result", {})
-            if isinstance(tool_result, dict):
-                tool_error_code = tool_result.get("error_code")
-                if expected_error_code:
-                    assert tool_error_code == expected_error_code, \
-                        f"Expected error_code '{expected_error_code}' in tool result, got '{tool_error_code}'"
-    else:
-        # Identification failed or needs more info - acceptable for non-existent orders
-        # if LLM doesn't validate before returning success
-        assert data["agent"] == "OrderIdentificationAgent"
-        assert data["handover"] is None
+    # Orchestrator handles cancellation
+    assert data["agent"] == "OrchestratorAgent"
+    
+    # Find the trigger_order_cancellation tool call and verify its error_code
+    cancel_tool_call = None
+    for tc in data["tool_calls"]:
+        if tc.get("tool") == "trigger_order_cancellation":
+            cancel_tool_call = tc
+            break
+    
+    if cancel_tool_call:
+        tool_result = cancel_tool_call.get("result", {})
+        if isinstance(tool_result, dict):
+            tool_error_code = tool_result.get("error_code")
+            if expected_error_code:
+                assert tool_error_code == expected_error_code, \
+                    f"Expected error_code '{expected_error_code}' in tool result, got '{tool_error_code}'"
 
 
 @skip_if_no_api_key
@@ -266,14 +281,8 @@ async def test_multi_turn_workflow(
     assert response1.status_code == 200
     data1 = response1.json()
     
-    # Verify handover occurred (or identification needs more info)
-    # For product name lookups, identification might succeed immediately or need clarification
-    if data1["agent"] == "OrderCancellationAgent":
-        assert data1["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
-    else:
-        # Identification needs more info - acceptable for first turn with product name
-        assert data1["agent"] == "OrderIdentificationAgent"
-        assert data1["handover"] is None
+    # Verify orchestrator handles the request
+    assert data1["agent"] == "OrchestratorAgent"
     
     # Turn 2: User refers back to previous conversation
     request2 = {
@@ -309,19 +318,13 @@ async def test_product_name_to_cancellation_workflow(
     data = response.json()
     
     # Verify workflow outcome
-    # For product name lookups, identification might succeed immediately or need clarification
-    if data["agent"] == "OrderCancellationAgent":
-        # Successful workflow - verify handover and tools
-        assert data["handover"] == "OrderIdentificationAgent → OrderCancellationAgent"
-        
-        # Verify tool calls include cancellation tool (identification tool may or may not be called)
-        tool_names = [tc.get("tool", "") for tc in data["tool_calls"]]
-        has_cancel_tool = any("cancel_order" in name for name in tool_names)
-        assert has_cancel_tool, "cancel_order tool should have been called"
-    else:
-        # Identification needs more info - acceptable for product name lookups
-        assert data["agent"] == "OrderIdentificationAgent"
-        assert data["handover"] is None
+    # Orchestrator handles cancellation via tools
+    assert data["agent"] == "OrchestratorAgent"
+    
+    # Verify tool calls include cancellation tool (identification tool may or may not be called)
+    tool_names = [tc.get("tool", "") for tc in data["tool_calls"]]
+    has_cancel_tool = any("trigger_order_cancellation" in name for name in tool_names)
+    assert has_cancel_tool, "trigger_order_cancellation tool should have been called"
 
 
 @skip_if_no_api_key

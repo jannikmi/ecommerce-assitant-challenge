@@ -12,7 +12,6 @@ from assistant_api.agent_base.core import Agent, AgentResponse
 from assistant_api.agent_base.exceptions import AgentBaseError, LLMError
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
-from assistant_api.agents.order_cancellation_agent import create_order_cancellation_agent
 from assistant_api.agents.order_identification_agent import create_order_identification_agent
 from assistant_api.agents.orchestrator_agent import create_orchestrator_agent
 from assistant_api.rag.service import RAGService
@@ -25,7 +24,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Lifespan context manager for FastAPI app startup and shutdown.
     
-    Initializes all agents (OrderIdentificationAgent, OrderCancellationAgent, OrchestratorAgent),
+    Initializes all agents (OrderIdentificationAgent, OrchestratorAgent),
     RAGService, starts their MCP tool registries, and stores them in app state. On shutdown,
     gracefully stops all tool registries.
     
@@ -42,21 +41,18 @@ async def lifespan(app: FastAPI):
     # Startup: Initialize all agents and services
     logger.info("Initializing agents, services, and LLM client...")
     identification_agent = None
-    cancellation_agent = None
     orchestrator_agent = None
     rag_service = None
     try:
         llm_settings = LLMSettings()
         llm = OpenAIClient(llm_settings)
         
-        # Create identification and cancellation agents (used by orchestrator tools)
+        # Create identification agent (used by orchestrator tools)
         identification_agent = create_order_identification_agent(llm)
-        cancellation_agent = create_order_cancellation_agent(llm)
         
-        # Start their tool registries to connect to MCP server
-        logger.info("Starting MCP tool registries for identification and cancellation agents...")
+        # Start its tool registry to connect to MCP server
+        logger.info("Starting MCP tool registry for identification agent...")
         await identification_agent.tool_registry.start()
-        await cancellation_agent.tool_registry.start()
         
         # Create RAGService for product information
         logger.info("Initializing RAGService...")
@@ -87,16 +83,14 @@ async def lifespan(app: FastAPI):
         orchestrator_agent = create_orchestrator_agent(
             llm=llm,
             identification_agent=identification_agent,
-            cancellation_agent=cancellation_agent,
             rag_service=rag_service
         )
         
-        # Start orchestrator agent's tool registry (includes MCP server for tracking)
+        # Start orchestrator agent's tool registry (includes MCP server for cancellation and tracking)
         await orchestrator_agent.tool_registry.start()
         
         # Store all agents and services in app state
         app.state.identification_agent = identification_agent
-        app.state.cancellation_agent = cancellation_agent
         app.state.orchestrator_agent = orchestrator_agent
         app.state.rag_service = rag_service
         logger.info("All agents and services initialized successfully")
@@ -120,12 +114,6 @@ async def lifespan(app: FastAPI):
             logger.info("Identification agent tool registry stopped")
         except Exception as e:
             logger.warning(f"Error stopping identification agent tool registry: {e}", exc_info=True)
-    if cancellation_agent:
-        try:
-            await cancellation_agent.tool_registry.stop()
-            logger.info("Cancellation agent tool registry stopped")
-        except Exception as e:
-            logger.warning(f"Error stopping cancellation agent tool registry: {e}", exc_info=True)
     if rag_service:
         try:
             await rag_service.tool_registry.stop()
@@ -185,7 +173,7 @@ def _transform_agent_response(
     Args:
         agent_response: The agent response object containing response_data, agent_name, and tool_calls
         agent_name: Name of the agent that produced the response
-        handover: Optional handover information (e.g., "OrderIdentificationAgent → OrderCancellationAgent")
+        handover: Optional handover information (e.g., "OrderIdentificationAgent")
         combined_tool_calls: Optional combined tool calls from multiple agents
         
     Returns:

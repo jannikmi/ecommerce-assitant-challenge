@@ -12,7 +12,6 @@ from assistant_api.agent_base.core import Agent
 from assistant_api.agent_base.exceptions import AgentBaseError
 from assistant_api.rag.service import RAGService
 from assistant_api.schemas.order_identification import OrderIdentificationInput, OrderIdentificationResponse
-from assistant_api.schemas.order_cancellation import OrderCancellationInput
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +22,12 @@ async def trigger_order_cancellation(
     product_name: Optional[str] = None,
     order_id: Optional[str] = None,
     identification_agent: Optional[Agent] = None,
-    cancellation_agent: Optional[Agent] = None,
+    tool_registry: Optional[Any] = None,
 ) -> str:
     """Trigger order cancellation workflow.
     
     This tool automatically handles order identification if order_id is not provided,
-    then proceeds with cancellation. This guarantees that cancellation never executes
+    then proceeds with cancellation via MCP tool. This guarantees that cancellation never executes
     without a valid order_id.
     
     Args:
@@ -37,18 +36,18 @@ async def trigger_order_cancellation(
         product_name: Optional product name to identify order by
         order_id: Optional order ID (if provided, skips identification step)
         identification_agent: OrderIdentificationAgent instance (required)
-        cancellation_agent: OrderCancellationAgent instance (required)
+        tool_registry: ToolRegistry instance for MCP calls (required)
     
     Returns:
         JSON string with status and message fields
     
     Raises:
-        ValueError: If required agents are not provided
+        ValueError: If required dependencies are not provided
     """
     if not identification_agent:
         raise ValueError("identification_agent is required")
-    if not cancellation_agent:
-        raise ValueError("cancellation_agent is required")
+    if not tool_registry:
+        raise ValueError("tool_registry is required")
     
     # Step 1: Identify order if order_id is not provided
     if not order_id:
@@ -93,34 +92,33 @@ async def trigger_order_cancellation(
                 "message": f"Failed to identify order: {str(e)}"
             })
     
-    # Step 2: Cancel the order
+    # Step 2: Cancel the order via MCP tool
     logger.info(f"Proceeding with cancellation for order {order_id} (session_id={session_id})")
     
-    cancellation_input = OrderCancellationInput(order_id=order_id)
-    
     try:
-        cancellation_response = await cancellation_agent.run(
-            session_id=session_id,
-            task_input=f"Cancel order {order_id}",
-            structured_input=cancellation_input
+        # Call MCP tool: cancel_order
+        cancellation_result = await tool_registry.execute_tool(
+            "cancel_order",
+            {"input": {"order_id": order_id}}
         )
         
-        cancellation_data = cancellation_response.response_data
+        # Parse the result (MCP tool returns CancelOrderResponse)
+        if isinstance(cancellation_result, str):
+            cancellation_data = json.loads(cancellation_result)
+        else:
+            cancellation_data = cancellation_result
         
-        # Extract message from cancellation response
+        # Build result from MCP response
         result = {
-            "status": cancellation_data.status,
-            "message": cancellation_data.message,
-            "order_id": cancellation_data.order_id
+            "status": cancellation_data.get("status", "error"),
+            "message": cancellation_data.get("message", "Unknown error"),
+            "order_id": order_id
         }
         
-        if cancellation_data.error_code:
-            result["error_code"] = cancellation_data.error_code
+        if cancellation_data.get("error_code"):
+            result["error_code"] = cancellation_data["error_code"]
         
-        if cancellation_data.cancellation_result:
-            result["cancellation_result"] = cancellation_data.cancellation_result
-        
-        logger.info(f"Cancellation completed with status: {cancellation_data.status} (session_id={session_id}, order_id={order_id})")
+        logger.info(f"Cancellation completed with status: {result['status']} (session_id={session_id}, order_id={order_id})")
         return json.dumps(result)
         
     except Exception as e:
