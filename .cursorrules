@@ -242,6 +242,13 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
   - Return appropriate HTTP status codes
   - Log errors with context (session_id, order_id, etc.)
   - Graceful degradation where possible
+  - **CRITICAL: Never surface internal error messages to users**
+    - Internal exceptions, stack traces, and technical details must NEVER appear in API responses or agent outputs
+    - Convert all internal errors to user-friendly, non-technical messages
+    - Log full internal error details (with stack traces) for debugging
+    - Return generic messages like "I encountered an issue processing your request" for unexpected errors
+    - Distinguish between user errors (clear, actionable messages) and system errors (generic, friendly messages)
+    - Never expose file paths, variable names, internal IDs, or implementation details to users
 
 - **Input Validation:**
   - Validate at API boundaries (Pydantic models)
@@ -275,6 +282,27 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
 
 ✅ `if not order: raise OrderNotFoundError(f"Order {order_id} not found")`
 ❌ `order.cancel()`  # Crashes if order is None
+
+**User-Facing Error Messages:**
+
+✅ **Correct - User-friendly message:**
+```python
+try:
+    result = process_order(order_id)
+except InternalProcessingError as e:
+    logger.error("Internal error processing order", exc_info=True, extra={"order_id": order_id})
+    return ChatResponse(response="I'm having trouble processing your request. Please try again.", ...)
+except OrderNotFoundError:
+    return ChatResponse(response=f"I couldn't find order {order_id}. Please check the order ID and try again.", ...)
+```
+
+❌ **Wrong - Internal error exposed:**
+```python
+try:
+    result = process_order(order_id)
+except Exception as e:
+    return ChatResponse(response=f"Error: {str(e)} in {__file__} at line {__line__}", ...)  # Exposes internal details
+```
 
 ### 6. Best Practices
 
@@ -340,6 +368,12 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
   - Include error codes for programmatic handling
   - Log errors with full context
   - Distinguish between user errors and system errors
+  - **User-facing messages must be friendly and non-technical**
+    - User errors: "Order ORD-1234 not found" (actionable, clear)
+    - System errors: "I'm having trouble processing your request right now. Please try again." (generic, friendly)
+    - Never expose: stack traces, file paths, internal exception types, technical error details
+    - Log full technical details internally (exception type, stack trace, context)
+    - Agent responses must convert internal errors to natural, helpful language
 
 - **Metrics and Monitoring:**
   - Consider adding timing for critical operations
@@ -359,6 +393,7 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
 - [ ] All public functions/classes have docstrings
 - [ ] Type hints are complete and accurate
 - [ ] Error handling covers edge cases
+- [ ] **No internal error messages exposed to users (API responses, agent outputs)**
 - [ ] Input validation is in place
 - [ ] Logging is added for key operations
 - [ ] Tests pass and cover new functionality

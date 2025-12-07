@@ -3,24 +3,13 @@
 ## Core task
 
 
-- multi-agent architecture: a primary orchestrator delegates tasks to specialized components. 
-    - Order Tracking Policy:
-        ○ The system must ask the user for an order ID and validate that it's in the format ORD-XXXX (e.g., ORD-1234).
-        ○ It should interact with a mock API to retrieve and provide the order's status and estimated delivery date.
-    - Product Information Policy:
-        ○ The system must be able to answer frequently asked questions or product-specific queries by retrieving information from a knowledge base.
-        ○ implement this with a simple JSON document containing Q&A pairs and string search 
-        In the first iteration the RAG agent should return a static answer. Will be implemented later. 
-        Keep the knowledge extraction solution simple. Document the prototype stage. Left to be replaced by a proper RAG system later.
-
-- allow answering non product related frequently asked questions
 - architecture diagram
 - revisit order id validation. test using pydantic validator surfacing any validation error to the user
 - revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
+- allow answering non product related frequently asked questions
 
 
 ## edge cases
-
 
 - clarify intended behavior is user specifies both product and order id. which one should have precedence?
 - support multiple orders contain the same or similar product. ask the user for selecting one
@@ -73,6 +62,7 @@ ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 
 ## Code Maturity
 
+- ensure no internal error messages get surfaced to the user
 - move the agent logic outside of the server.py
 - move MCP tool and resource definition outside the main server config module
 - add multiple Makefile files for useful commands (for every component): docker build, running tests, ...
