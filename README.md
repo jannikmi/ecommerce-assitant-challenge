@@ -6,6 +6,13 @@ Disclaimers:
 - the current state of the code is NOT production-ready. see `backlog.md` for remaining todos
 - the content of this repository has been created with the help of coding agents
 
+## Development Timeline
+
+Detailed timetracking information documenting the development process, including daily activities, breaks, and working hours, can be found in **[worklog.md](./worklog.md)**.
+
+**Summary:**
+- **Total working time**: 19:55 hours (net after breaks)
+
 ## Architecture
 
 ![Architecture Diagram](ARCHITECTURE.svg)
