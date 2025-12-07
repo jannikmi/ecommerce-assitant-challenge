@@ -1,5 +1,5 @@
 from shared.schemas.order import Order
-from shared.schemas.mcp_tools import CancelOrderResponse
+from shared.schemas.mcp_tools import CancelOrderResponse, OrderTracking
 from business_mcp.mock_db import Database
 from business_mcp.settings import BusinessSettings
 from datetime import datetime, timedelta
@@ -84,4 +84,57 @@ def find_order_by_product(db: Database, user_id: str, product_name: str) -> Opti
     
     # Return the latest order (most recent order_date)
     return max(matching_orders, key=lambda o: o.order_date)
+
+def get_order_tracking(db: Database, user_id: str, order_id: str) -> Optional[OrderTracking]:
+    """
+    Retrieves order tracking information for a given order.
+    
+    This function:
+    - Validates that the order exists and belongs to the specified user
+    - Calculates the estimated delivery date as order_date + expected_delivery_days
+    - Maps the order status to shipping status:
+      * "pending" → "pending"
+      * "shipped" → "in_transit"
+      * "delivered" → "delivered"
+      * "cancelled" → "cancelled"
+    
+    Args:
+        db: The database instance to query orders from.
+        user_id: The user ID that owns the order.
+        order_id: The order ID (must be in format ORD-XXXX).
+    
+    Returns:
+        OrderTracking model with estimated delivery date and shipping status if order is found
+        and belongs to the user, None otherwise.
+    """
+    order = db.get_order(order_id)
+    if not order:
+        return None
+    
+    # Validate that the order belongs to the user
+    if order.user_id != user_id:
+        return None
+    
+    # Get settings for expected delivery days
+    settings = BusinessSettings()
+    
+    # Calculate estimated delivery date
+    estimated_delivery_date = order.order_date + timedelta(days=settings.expected_delivery_days)
+    
+    # Map order status to shipping status
+    status_mapping = {
+        "pending": "pending",
+        "shipped": "in_transit",
+        "delivered": "delivered",
+        "cancelled": "cancelled",
+    }
+    shipping_status = status_mapping.get(order.status, "pending")
+    
+    return OrderTracking(
+        order_id=order.order_id,
+        user_id=order.user_id,
+        estimated_delivery_date=estimated_delivery_date,
+        shipping_status=shipping_status,
+        order_date=order.order_date,
+    )
 

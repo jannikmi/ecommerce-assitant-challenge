@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
+from datetime import datetime
 
 class CancelOrderInput(BaseModel):
     order_id: str
@@ -29,4 +30,23 @@ class GetOrderResourceInput(BaseModel):
 
 class GetUserOrdersResourceInput(BaseModel):
     user_id: str
+
+class GetOrderTrackingResourceInput(BaseModel):
+    """Input model for order tracking resource validation."""
+    user_id: str
+    order_id: str
+
+class OrderTracking(BaseModel):
+    """Order tracking information including estimated delivery date and shipping status."""
+    order_id: str = Field(..., description="The order ID in format ORD-XXXX")
+    user_id: str = Field(..., description="The user ID that owns the order")
+    estimated_delivery_date: datetime = Field(
+        ...,
+        description="The estimated delivery date calculated as order_date + expected_delivery_days"
+    )
+    shipping_status: Literal["pending", "in_transit", "delivered", "cancelled"] = Field(
+        ...,
+        description="The shipping status mapped from order status: pending→pending, shipped→in_transit, delivered→delivered, cancelled→cancelled"
+    )
+    order_date: datetime = Field(..., description="The original order date for reference")
 

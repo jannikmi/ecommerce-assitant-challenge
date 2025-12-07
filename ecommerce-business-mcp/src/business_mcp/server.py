@@ -40,7 +40,7 @@ from mcp.server.fastmcp import FastMCP, Context
 from mcp.server.transport_security import TransportSecuritySettings, TransportSecurityMiddleware
 from business_mcp import orders
 from shared.schemas.order import Order
-from shared.schemas.mcp_tools import CancelOrderInput, CancelOrderResponse, FindOrderByProductInput, GetOrderResourceInput, GetUserOrdersResourceInput
+from shared.schemas.mcp_tools import CancelOrderInput, CancelOrderResponse, FindOrderByProductInput, GetOrderResourceInput, GetUserOrdersResourceInput, GetOrderTrackingResourceInput, OrderTracking
 from business_mcp.mock_db import Database
 from shared.schemas.context import AppContext
 from contextlib import asynccontextmanager
@@ -259,6 +259,33 @@ def get_user_orders_resource(user_id: str) -> List[Order]:
     db: Database = _get_db()
     user_orders = db.get_orders_by_user(input_data.user_id)
     return user_orders
+
+@mcp.resource("order-tracking://{user_id}/{order_id}")
+def get_order_tracking_resource(user_id: str, order_id: str) -> OrderTracking | None:
+    """
+    Retrieves order tracking information for a specific order by order ID for a given user.
+    
+    This resource returns order tracking details including:
+    - Order ID and user ID
+    - Estimated delivery date (calculated dynamically as order_date + expected_delivery_days)
+    - Shipping status (mapped from order status: pending→pending, shipped→in_transit, 
+      delivered→delivered, cancelled→cancelled)
+    - Original order date for reference
+    
+    The resource validates that the order exists and belongs to the specified user before 
+    returning tracking information. This is useful for checking delivery status and 
+    estimated delivery dates.
+    
+    :param user_id: The user ID that owns the order.
+    :param order_id: The order ID (must be in format ORD-XXXX).
+    :return: The OrderTracking Pydantic model if found and belonging to the user, None otherwise.
+    """
+    # Validate and type-check using Pydantic schema
+    input_data = GetOrderTrackingResourceInput(user_id=user_id, order_id=order_id)
+    
+    # Access database from lifespan context
+    db: Database = _get_db()
+    return orders.get_order_tracking(db, input_data.user_id, input_data.order_id)
 
 # Add health endpoint using FastMCP's custom_route decorator
 # This is the standard way to add custom routes to FastMCP

@@ -157,3 +157,62 @@ async def test_get_user_orders_resource(client_session: ClientSession, user_id, 
         assert all(isinstance(order, dict) for order in orders_list)
         assert all("order_id" in order for order in orders_list)
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "user_id, order_id, should_return_tracking, expected_shipping_status, expected_fields",
+    [
+        ("user123", "ORD-0001", True, "pending", ["order_id", "user_id", "estimated_delivery_date", "shipping_status", "order_date"]),  # Pending order
+        ("user123", "ORD-0002", True, "in_transit", ["order_id", "user_id", "estimated_delivery_date", "shipping_status", "order_date"]),  # Shipped order
+        ("user123", "ORD-0004", True, "delivered", ["order_id", "user_id", "estimated_delivery_date", "shipping_status", "order_date"]),  # Delivered order
+        ("user123", "ORD-0005", True, "cancelled", ["order_id", "user_id", "estimated_delivery_date", "shipping_status", "order_date"]),  # Cancelled order
+        ("user456", "ORD-0003", True, "pending", ["order_id", "user_id", "estimated_delivery_date", "shipping_status", "order_date"]),  # Different user's order
+        ("user123", "ORD-0003", False, None, None),  # Order exists but belongs to different user
+        ("user123", "ORD-9999", False, None, None),  # Order does not exist
+        ("user456", "ORD-0001", False, None, None),  # Order exists but belongs to different user
+    ]
+)
+async def test_get_order_tracking_resource(client_session: ClientSession, user_id, order_id, 
+                                          should_return_tracking, expected_shipping_status, expected_fields):
+    """Test the get_order_tracking_resource via MCP client."""
+    from datetime import datetime, timedelta
+    from business_mcp.settings import BusinessSettings
+    
+    # Read resource through MCP client
+    uri = f"order-tracking://{user_id}/{order_id}"
+    result = await client_session.read_resource(uri)
+    
+    if should_return_tracking:
+        # Should return the tracking info as JSON (serialized Pydantic model)
+        assert len(result.contents) > 0
+        assert result.contents[0].text is not None
+        assert result.contents[0].text != ""
+        assert result.contents[0].text != "null"
+        
+        # Parse and validate JSON
+        tracking_dict = json.loads(result.contents[0].text)
+        assert tracking_dict["order_id"] == order_id
+        assert tracking_dict["user_id"] == user_id
+        assert tracking_dict["shipping_status"] == expected_shipping_status
+        
+        # Validate all expected fields are present
+        if expected_fields:
+            assert all(field in tracking_dict for field in expected_fields)
+        
+        # Verify estimated_delivery_date is a valid datetime string and is calculated correctly
+        estimated_delivery_str = tracking_dict["estimated_delivery_date"]
+        estimated_delivery = datetime.fromisoformat(estimated_delivery_str.replace("Z", "+00:00") if estimated_delivery_str.endswith("Z") else estimated_delivery_str)
+        order_date_str = tracking_dict["order_date"]
+        order_date = datetime.fromisoformat(order_date_str.replace("Z", "+00:00") if order_date_str.endswith("Z") else order_date_str)
+        
+        # Verify estimated delivery date is order_date + expected_delivery_days
+        settings = BusinessSettings()
+        expected_delivery = order_date + timedelta(days=settings.expected_delivery_days)
+        # Allow small tolerance for datetime parsing/rounding
+        assert abs((estimated_delivery - expected_delivery).total_seconds()) < 60
+    else:
+        # Should return null (None serialized as JSON) or empty content
+        if result.contents:
+            # FastMCP (official SDK) serializes None as "null" in JSON
+            assert result.contents[0].text == "null" or result.contents[0].text == ""
+
