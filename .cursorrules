@@ -1,5 +1,57 @@
 # Cursor Rules for E-commerce Assistant Challenge
 
+**⚠️ CRITICAL: This code will be reviewed for a job opportunity. Every decision must maximize review success.**
+
+**Before starting any task:**
+1. Read `initial_scope.md` for requirements
+2. Verify implementation matches specifications exactly
+3. Consider all evaluation criteria (modularity, readability, robustness, etc.)
+4. Complete the pre-completion checklist before finishing
+
+## Key Requirements Reference (from `initial_scope.md`)
+
+**Business Logic:**
+- Order ID format: ORD-XXXX (e.g., ORD-1234) - validate everywhere
+- Cancellation window: 24 hours from order date
+- Order states: "active" → "cancelled" after cancellation
+- Orders belong to users (hardcoded user_id for now)
+- Orders have order_date datetime
+- Orders contain products
+- Can identify orders by ID or by product name (choose latest if multiple)
+
+**Architecture:**
+- Business logic in `src/business/` (separate from other code)
+- Settings in `settings.py` (e.g., cancellation period)
+- Order ID validation function used in Pydantic models
+- Multi-turn conversations with session_id state management
+- In-memory state store keyed by session_id
+- MCP for all external API calls (no direct API calls)
+- MCP resources for GET-like operations
+- Mock database with global variables (state lost on restart OK)
+
+**API:**
+- Single endpoint: POST /chat
+- Request: `{"session_id": "...", "message": "..."}`
+- Response includes: response, agent, tool_calls, handover
+
+**Code Organization:**
+- Prompts in `/src/prompts` folder (versioned, best practices)
+- Schemas in `/src/schemas` folder
+- Agent base in `/src/agent_base` (reusable, production-grade)
+- Modular inference service (easy to swap LLMs)
+- No third-party agent libraries (build from scratch)
+- Structured outputs with Pydantic
+- Use OpenAI structured output and tool calling
+
+**Technology:**
+- Python only
+- uv for dependencies
+- FastAPI for API
+- Async everywhere possible
+- Type annotations everywhere
+- OpenAI Python SDK
+- Logging for key events
+
 ## Python Command Execution
 
 **ALWAYS use `uv run` instead of direct `python` commands.**
@@ -8,10 +60,13 @@
 - Use `uv run pytest ...` instead of `pytest ...`
 - Use `uv run python -m ...` instead of `python -m ...`
 - Avoid unnecessary `cd` commands - `uv run` works from project root
+- **NEVER use absolute paths with `cd`** - prefer relative paths or run from project root
 - Root level: `uv run pytest tests/`
-- Component-specific: `cd <component> && uv run pytest tests/`
+- Component-specific: `cd <component> && uv run pytest tests/` (use relative paths only)
 
 ✅ `uv run python -m pytest tests/` | ❌ `python -m pytest tests/`
+✅ `uv run pytest tests/` | ❌ `cd /Users/... && uv run pytest tests/`
+✅ `cd ecommerce-assistant-api && uv run pytest tests/` | ❌ `cd /Users/.../ecommerce-assistant-api && uv run pytest tests/`
 
 ## Project Structure
 
@@ -20,6 +75,18 @@ Multi-component project:
 - `ecommerce-assistant-api/` - API service component
 - `ecommerce-business-mcp/` - MCP server component
 - `shared/` - Shared schemas and code
+
+**Architecture Documentation Requirements (from `initial_scope.md`):**
+
+- README.md MUST include:
+  - Explanation of design choices (why this architecture?)
+  - Links to structured output schemas in `/src/schemas`
+  - Documentation of multi-turn conversation and state management
+  - How agents coordinate and hand off
+  - How to extend the system (add new agents, LLM providers, etc.)
+- Keep README updated as architecture evolves
+- Document trade-offs and decisions
+- Show understanding of system design principles
 
 ## Testing Requirements
 
@@ -32,6 +99,266 @@ Multi-component project:
 - Never complete with failing tests
 
 Workflow: Make changes → Run tests → Fix failures → Verify pass → Complete
+
+## Code Review Excellence - Critical Evaluation Criteria
+
+**THIS IS A CRITICAL CODE REVIEW FOR A JOB OPPORTUNITY. Every decision must maximize review success.**
+
+### 1. Scenario Fitness - Meeting All Requirements
+
+**ALWAYS verify against requirements before completing any task:**
+
+- ✅ Check `initial_scope.md` for all requirements
+- ✅ Ensure business logic matches specifications exactly (e.g., 24-hour cancellation window)
+- ✅ Validate all API endpoints match the specification
+- ✅ Verify all required features are implemented and tested
+- ✅ Confirm multi-turn conversation support works correctly
+- ✅ Ensure order ID validation (ORD-XXXX format) is enforced everywhere
+- ✅ Test that session state management persists correctly
+- ✅ Verify MCP integration for all external API calls
+- ✅ Confirm structured outputs match schemas exactly
+
+**Before completing any feature:**
+1. Read the relevant section of `initial_scope.md`
+2. Verify implementation matches requirements exactly
+3. Test all specified behaviors
+4. Document any intentional deviations
+
+### 2. Modularity - Easy to Extend and Modify
+
+**Design for extensibility - this is explicitly evaluated:**
+
+- **Inference Service Modularity:**
+  - Use abstract base classes or protocols for LLM interfaces
+  - Make it trivial to swap LLM providers (OpenAI → Anthropic → local model)
+  - Configuration-driven model selection (no hardcoded providers)
+  - Clear interface contracts with type hints
+  - Dependency injection pattern for LLM clients
+
+- **Agent Modularity:**
+  - Base agent class with clear extension points
+  - Plugin-style architecture for new agent types
+  - Tool registration system (not hardcoded tool lists)
+  - Prompts stored separately, versioned, easily modifiable
+
+- **Business Logic Modularity:**
+  - Clear separation: business rules in `src/business/`, not scattered
+  - Policy-driven design (cancellation period in settings, not hardcoded)
+  - Validator functions reusable across schemas and business logic
+  - Easy to add new order operations (return, exchange, etc.)
+
+- **Architecture Patterns:**
+  - Use dependency injection (don't instantiate dependencies inside classes)
+  - Interface segregation (small, focused interfaces)
+  - Open/closed principle (open for extension, closed for modification)
+  - Factory patterns for creating agents, tools, etc.
+
+✅ `class LLMInterface(Protocol): ...` → Easy to swap implementations
+❌ `llm = OpenAI(...)` hardcoded in agent → Hard to extend
+
+### 3. Code Readability and Comments
+
+**Code must be immediately comprehensible to reviewers:**
+
+- **Naming:**
+  - Descriptive names that explain intent, not just what
+  - Avoid abbreviations unless universally understood
+  - Use domain language from requirements (order, cancellation, session)
+  - Boolean variables: `is_cancellable`, `has_expired`, not `flag`, `check`
+
+- **Comments and Docstrings:**
+  - **Every public function/class MUST have a docstring** (Google style)
+  - Explain "why" in comments, not "what" (code should be self-documenting)
+  - Add comments for complex business logic or non-obvious decisions
+  - Document edge cases and assumptions
+  - Include examples in docstrings for complex functions
+
+- **Structure:**
+  - Functions should do one thing (single responsibility)
+  - Break complex logic into named helper functions
+  - Use early returns to reduce nesting
+  - Group related code together
+  - Extract magic numbers/strings to named constants
+
+- **Type Hints:**
+  - **ALWAYS use type hints** - they serve as inline documentation
+  - Use `TypedDict` for structured dictionaries
+  - Use `NewType` for domain-specific types (OrderID, SessionID)
+  - Return types must be explicit, never `Any` unless absolutely necessary
+
+✅ `def can_cancel_order(order: Order, current_time: datetime) -> bool:`
+❌ `def check(o): return True`
+
+### 4. Maintainability - Clean Architecture
+
+**Structure must demonstrate professional software engineering:**
+
+- **Separation of Concerns:**
+  - Business logic completely separate from API layer
+  - Inference service isolated from agent logic
+  - State management separate from business rules
+  - Schemas separate from implementation
+  - No circular dependencies
+
+- **Clean Interfaces:**
+  - Small, focused interfaces (Interface Segregation Principle)
+  - Depend on abstractions, not concretions
+  - Clear contracts between components
+  - Minimal coupling, maximum cohesion
+
+- **Layered Architecture:**
+  - API layer → Agent layer → Business layer → Data layer
+  - Each layer only depends on layers below
+  - Use dependency injection to invert dependencies
+
+- **Configuration Management:**
+  - All settings in dedicated modules (`settings/`)
+  - Environment-based configuration (dev/staging/prod)
+  - Type-safe configuration with Pydantic
+  - No magic values in code
+
+- **Code Organization:**
+  - Related code grouped in modules
+  - Clear module boundaries
+  - `__init__.py` files expose clean public APIs
+  - Private implementation details prefixed with `_`
+
+### 5. Robustness - Reliability and Edge Cases
+
+**Demonstrate production-ready thinking:**
+
+- **Error Handling:**
+  - **Never let exceptions bubble up unhandled** to API layer
+  - Catch specific exceptions, provide meaningful error messages
+  - Use custom exception types for domain errors
+  - Return appropriate HTTP status codes
+  - Log errors with context (session_id, order_id, etc.)
+  - Graceful degradation where possible
+
+- **Input Validation:**
+  - Validate at API boundaries (Pydantic models)
+  - Validate business rules (order ID format, cancellation window)
+  - Reject invalid inputs early with clear error messages
+  - Use Pydantic validators for complex validation logic
+
+- **Edge Cases:**
+  - Empty/null inputs
+  - Missing session state
+  - Invalid order IDs
+  - Orders outside cancellation window
+  - Non-existent orders
+  - Concurrent requests for same session
+  - Network failures (MCP calls)
+  - LLM API failures
+  - Malformed LLM responses
+
+- **Defensive Programming:**
+  - Check preconditions (assertions or explicit checks)
+  - Handle None values explicitly
+  - Use Optional types correctly
+  - Validate assumptions
+  - Fail fast with clear errors
+
+- **State Management:**
+  - Handle session expiration/cleanup
+  - Thread-safe state access (if applicable)
+  - Handle state corruption gracefully
+  - Clear error messages when state is missing
+
+✅ `if not order: raise OrderNotFoundError(f"Order {order_id} not found")`
+❌ `order.cancel()`  # Crashes if order is None
+
+### 6. Best Practices
+
+**Demonstrate mastery of Python and software engineering:**
+
+- **Python Best Practices:**
+  - Follow all PEP 8 guidelines
+  - Use modern Python features appropriately (3.11+)
+  - Prefer standard library over third-party when possible
+  - Use context managers for resource management
+  - Use dataclasses for data containers
+  - Use enums for constants
+
+- **Design Patterns:**
+  - Use appropriate patterns (Strategy, Factory, Builder, etc.)
+  - Don't over-engineer, but show pattern awareness
+  - Dependency injection for testability
+  - Repository pattern for data access
+
+- **API Design:**
+  - RESTful principles
+  - Consistent response formats
+  - Proper HTTP methods and status codes
+  - Versioning considerations
+  - Clear error response structure
+
+- **Security:**
+  - Input sanitization
+  - No sensitive data in logs
+  - Validate all inputs
+  - Use parameterized queries (if SQL)
+  - Principle of least privilege
+
+- **Performance:**
+  - Async/await for I/O operations
+  - Avoid blocking operations
+  - Efficient data structures
+  - Lazy evaluation where appropriate
+  - Cache expensive operations
+
+### 7. Observability - Production Readging
+
+**Make the system debuggable and monitorable:**
+
+- **Logging:**
+  - **Structured logging** (JSON format preferred)
+  - Appropriate log levels (DEBUG, INFO, WARNING, ERROR)
+  - Log key events: agent invocations, tool calls, state changes
+  - Include context: session_id, order_id, user_id, agent_name
+  - Log request/response for API calls (sanitize sensitive data)
+  - Log errors with full stack traces and context
+  - Use Python `logging` module, not print statements
+
+- **Logging Best Practices:**
+  - Log at function entry/exit for complex flows
+  - Log business decisions (why order was/wasn't cancelled)
+  - Log performance metrics (timing for LLM calls)
+  - Use correlation IDs (session_id) to trace requests
+  - Don't log sensitive information (API keys, PII)
+
+- **Error Reporting:**
+  - Clear error messages in API responses
+  - Include error codes for programmatic handling
+  - Log errors with full context
+  - Distinguish between user errors and system errors
+
+- **Metrics and Monitoring:**
+  - Consider adding timing for critical operations
+  - Track agent selection and tool usage
+  - Monitor state management operations
+  - Consider health check endpoints
+
+✅ `logger.info("Processing cancellation", extra={"session_id": session_id, "order_id": order_id})`
+❌ `print(f"Processing {order_id}")`
+
+### Pre-Completion Checklist
+
+**Before marking any task as complete, verify:**
+
+- [ ] All requirements from are met
+- [ ] Code is modular and easy to extend (especially inference service)
+- [ ] All public functions/classes have docstrings
+- [ ] Type hints are complete and accurate
+- [ ] Error handling covers edge cases
+- [ ] Input validation is in place
+- [ ] Logging is added for key operations
+- [ ] Tests pass and cover new functionality
+- [ ] Code follows all style guidelines
+- [ ] No hardcoded values (use configuration)
+- [ ] Separation of concerns is maintained
+- [ ] No circular dependencies
+- [ ] README is updated if architecture changed
 
 ## Python 3 Best Practices
 
@@ -100,23 +427,54 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
 
 ### Documentation
 
-**Use Google-style docstrings:**
+**Use Google-style docstrings - CRITICAL for code review:**
 
-- Docstrings for all public functions, classes, modules
+- **Docstrings for ALL public functions, classes, modules** (no exceptions)
 - Format: Summary line, blank line, then Args/Returns/Raises sections
 - Include parameter descriptions, return types, exceptions
+- Add examples for complex functions
+- Document business rules and constraints
+- Explain "why" for non-obvious design decisions
+- Include usage examples in module docstrings
+
+**Module-level docstrings should explain:**
+- Purpose of the module
+- Key classes/functions and their roles
+- How it fits into the overall architecture
+- Usage examples
+
+**Function docstrings must include:**
+- Clear description of what it does
+- All parameters with types and descriptions
+- Return value description and type
+- Exceptions that may be raised
+- Example usage for complex functions
+- Business rule references (e.g., "Enforces 24-hour cancellation policy")
 
 ### Testing
 
+**Comprehensive testing demonstrates robustness and attention to detail:**
+
 - Descriptive names: `test_<functionality>_<condition>_<expected_result>`
 - Use fixtures for setup/teardown
-- **Parameterize with `@pytest.mark.parametrize` wherever possible**
-- Mock external dependencies
-- Test edge cases and errors
-- Use `pytest.raises()` for exceptions
+- **Parameterize with `@pytest.mark.parametrize` wherever possible** - shows systematic thinking
+- Mock external dependencies (LLM, MCP, databases)
+- **Test ALL edge cases** - this is explicitly evaluated:
+  - Invalid inputs (wrong format, None, empty)
+  - Boundary conditions (exactly 24 hours, just before/after)
+  - Error conditions (missing data, network failures)
+  - State transitions (active → cancelled)
+  - Multi-turn conversation scenarios
+- Use `pytest.raises()` for exceptions with specific exception types
 - Keep tests isolated and independent
+- Test both happy path and error paths
+- Integration tests for end-to-end flows
+- Test business rules explicitly (e.g., cancellation window)
 
 ✅ `@pytest.mark.parametrize("order_id,expected", [("123", Status.CANCELLED), ...])`
+✅ `test_cancel_order_within_24_hours_succeeds()`
+✅ `test_cancel_order_after_24_hours_fails()`
+✅ `test_cancel_nonexistent_order_raises_error()`
 
 ### Data Structures and Performance
 
