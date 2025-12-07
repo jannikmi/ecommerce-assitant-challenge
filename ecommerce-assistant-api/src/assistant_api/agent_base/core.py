@@ -116,15 +116,19 @@ class Agent:
     ) -> List[Dict[str, Any]]:
         """Validates and cleans message history to ensure tool call sequences are complete.
         
-        OpenAI requires that if an assistant message has tool_calls, all tool_call_ids
-        must have corresponding tool messages. This method removes incomplete sequences.
+        OpenAI requires that:
+        1. If an assistant message has tool_calls, all tool_call_ids must have corresponding tool messages
+        2. Tool messages must immediately follow the assistant message with tool_calls
+        3. No other assistant messages can appear between an assistant message with tool_calls and its tool messages
+        
+        This method removes incomplete or invalid sequences.
         
         Args:
             messages: List of message dictionaries in OpenAI format
             session_id: Session ID for logging
             
         Returns:
-            Cleaned list of messages with incomplete tool call sequences removed
+            Cleaned list of messages with incomplete or invalid tool call sequences removed
         """
         cleaned: List[Dict[str, Any]] = []
         i = 0
@@ -137,20 +141,29 @@ class Agent:
                 tool_call_ids = {tc.get("id") for tc in msg.get("tool_calls", []) if tc.get("id")}
                 
                 # Look ahead to find corresponding tool messages
+                # Tool messages MUST immediately follow the assistant message
                 j = i + 1
                 found_tool_call_ids = set()
+                tool_message_count = 0
                 
                 while j < len(messages):
                     next_msg = messages[j]
-                    # Stop if we hit a non-tool message (user or assistant)
-                    if next_msg.get("role") not in ("tool", "assistant"):
+                    
+                    # Stop if we hit a user message (tool messages can't come after user messages)
+                    if next_msg.get("role") == "user":
                         break
-                    # If we hit another assistant message, stop
+                    
+                    # If we hit another assistant message, stop immediately
+                    # Tool messages must come BEFORE any other assistant message
                     if next_msg.get("role") == "assistant":
                         break
+                    
                     # Collect tool_call_ids from tool messages
-                    if next_msg.get("role") == "tool" and next_msg.get("tool_call_id"):
-                        found_tool_call_ids.add(next_msg.get("tool_call_id"))
+                    if next_msg.get("role") == "tool":
+                        tool_message_count += 1
+                        if next_msg.get("tool_call_id"):
+                            found_tool_call_ids.add(next_msg.get("tool_call_id"))
+                    
                     j += 1
                 
                 # Check if all tool_call_ids have corresponding tool messages
@@ -160,12 +173,52 @@ class Agent:
                     # and any partial tool messages, then continue
                     AgentLogger.log_event(
                         "incomplete_tool_call_sequence_removed",
-                        {"missing_tool_call_ids": list(missing_ids)},
+                        {"missing_tool_call_ids": list(missing_ids), "found_tool_call_ids": list(found_tool_call_ids)},
                         session_id
                     )
                     # Skip this assistant message and its partial tool messages
                     i = j
                     continue
+                
+                # All tool_call_ids found - add the assistant message and only matching tool messages
+                cleaned.append(msg)  # Add assistant message with tool_calls
+                i += 1
+                # Add only tool messages that match the tool_call_ids from this assistant message
+                while i < j:
+                    tool_msg = messages[i]
+                    if tool_msg.get("role") == "tool" and tool_msg.get("tool_call_id") in tool_call_ids:
+                        cleaned.append(tool_msg)
+                    else:
+                        # Non-matching message (shouldn't happen, but handle gracefully)
+                        AgentLogger.log_event(
+                            "unexpected_message_in_tool_sequence",
+                            {"role": tool_msg.get("role"), "index": i},
+                            session_id
+                        )
+                    i += 1
+                continue
+            
+            # Check if this is a tool message without a preceding assistant message with tool_calls
+            # This can happen if the preceding assistant message was removed
+            if msg.get("role") == "tool":
+                # Check if the previous message in cleaned list is an assistant with tool_calls
+                # that includes this tool_call_id
+                if cleaned and cleaned[-1].get("role") == "assistant" and cleaned[-1].get("tool_calls"):
+                    tool_call_ids_in_prev = {tc.get("id") for tc in cleaned[-1].get("tool_calls", []) if tc.get("id")}
+                    if msg.get("tool_call_id") in tool_call_ids_in_prev:
+                        # This tool message belongs to the previous assistant message
+                        cleaned.append(msg)
+                        i += 1
+                        continue
+                
+                # Orphaned tool message - remove it
+                AgentLogger.log_event(
+                    "orphaned_tool_message_removed",
+                    {"tool_call_id": msg.get("tool_call_id")},
+                    session_id
+                )
+                i += 1
+                continue
             
             # Message is valid, add it
             cleaned.append(msg)
