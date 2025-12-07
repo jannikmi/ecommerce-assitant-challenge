@@ -1,0 +1,9 @@
+[project]
+name = "ecommerce-assistant-root"
+version = "0.1.0"
+description = "Root-level utilities for e-commerce assistant"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.1",
+]
+

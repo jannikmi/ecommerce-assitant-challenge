@@ -1,4 +1,4 @@
-.PHONY: help test test-api test-mcp test-root install install-api install-mcp clean clean-api clean-mcp docker-build docker-up docker-down docker-logs lint format
+.PHONY: help test test-api test-mcp test-root install install-api install-mcp clean clean-api clean-mcp docker-build docker-up docker-down docker-logs lint format demo
 
 # Default target
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  make docker-up     - Start all services with docker-compose"
 	@echo "  make docker-down   - Stop all services"
 	@echo "  make docker-logs   - View docker-compose logs"
+	@echo "  make demo          - Run demo conversation script (starts system, runs conversation, stops system)"
 	@echo "  make lint          - Run linting on all components"
 	@echo "  make format        - Format code in all components"
 
@@ -64,18 +65,23 @@ clean-mcp:
 # Docker commands
 docker-build:
 	@echo "Building Docker images..."
-	@docker-compose build
+	@docker compose build
 
 docker-up:
 	@echo "Starting services with docker-compose..."
-	@docker-compose up -d
+	@docker compose up -d
 
 docker-down:
 	@echo "Stopping services..."
-	@docker-compose down
+	@docker compose down
 
 docker-logs:
-	@docker-compose logs -f
+	@docker compose logs -f
+
+# Demo script
+demo:
+	@echo "Running demo conversation script..."
+	@uv run python scripts/demo_conversation.py
 
 # Lint and format (delegated to components)
 lint:
