@@ -109,6 +109,70 @@ class Agent:
                 AgentLogger.log_error("agent_execution_failed", str(e), session_id)
                 raise
 
+    def _validate_and_clean_messages(
+        self, 
+        messages: List[Dict[str, Any]], 
+        session_id: str
+    ) -> List[Dict[str, Any]]:
+        """Validates and cleans message history to ensure tool call sequences are complete.
+        
+        OpenAI requires that if an assistant message has tool_calls, all tool_call_ids
+        must have corresponding tool messages. This method removes incomplete sequences.
+        
+        Args:
+            messages: List of message dictionaries in OpenAI format
+            session_id: Session ID for logging
+            
+        Returns:
+            Cleaned list of messages with incomplete tool call sequences removed
+        """
+        cleaned: List[Dict[str, Any]] = []
+        i = 0
+        
+        while i < len(messages):
+            msg = messages[i]
+            
+            # Check if this is an assistant message with tool_calls
+            if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                tool_call_ids = {tc.get("id") for tc in msg.get("tool_calls", []) if tc.get("id")}
+                
+                # Look ahead to find corresponding tool messages
+                j = i + 1
+                found_tool_call_ids = set()
+                
+                while j < len(messages):
+                    next_msg = messages[j]
+                    # Stop if we hit a non-tool message (user or assistant)
+                    if next_msg.get("role") not in ("tool", "assistant"):
+                        break
+                    # If we hit another assistant message, stop
+                    if next_msg.get("role") == "assistant":
+                        break
+                    # Collect tool_call_ids from tool messages
+                    if next_msg.get("role") == "tool" and next_msg.get("tool_call_id"):
+                        found_tool_call_ids.add(next_msg.get("tool_call_id"))
+                    j += 1
+                
+                # Check if all tool_call_ids have corresponding tool messages
+                missing_ids = tool_call_ids - found_tool_call_ids
+                if missing_ids:
+                    # Incomplete sequence - remove the assistant message with tool_calls
+                    # and any partial tool messages, then continue
+                    AgentLogger.log_event(
+                        "incomplete_tool_call_sequence_removed",
+                        {"missing_tool_call_ids": list(missing_ids)},
+                        session_id
+                    )
+                    # Skip this assistant message and its partial tool messages
+                    i = j
+                    continue
+            
+            # Message is valid, add it
+            cleaned.append(msg)
+            i += 1
+        
+        return cleaned
+
     async def _prepare_context(
         self, 
         session_id: str, 
@@ -124,7 +188,10 @@ class Agent:
         
         # Add existing history from state store
         formatted_history = self.state_store.to_openai_format(session_id)
-        messages.extend(formatted_history)
+        
+        # Validate and clean message history to remove incomplete tool call sequences
+        cleaned_history = self._validate_and_clean_messages(formatted_history, session_id)
+        messages.extend(cleaned_history)
         
         # Add current user message and store it
         user_msg = Message(role="user", content=task_input)

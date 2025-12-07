@@ -81,14 +81,19 @@ class PromptTemplate:
             def replacer(match):
                 var_name = match.group(1)
                 if var_name not in variables:
-                    # If variable not provided, leave the placeholder as-is
-                    # This allows optional variables in templates
-                    return match.group(0)  # Return {{var_name}} unchanged
+                    # Raise error for missing required variables
+                    raise KeyError(var_name)
                 value = variables[var_name]
                 # Convert to string and handle None
                 return str(value) if value is not None else ""
             
             result = re.sub(pattern, replacer, result)
+            
+            # Check if any placeholders remain (shouldn't happen after substitution)
+            remaining_placeholders = re.findall(pattern, result)
+            if remaining_placeholders:
+                raise AgentBaseError(f"Missing variables in prompt template: {remaining_placeholders}")
+            
             return result
         except KeyError as e:
             raise AgentBaseError(f"Missing variable in prompt template: {e}")

@@ -45,11 +45,11 @@ working time:
 17:30 - 18:00 30m break
 18:00 adding orchestrator agent
 18:35 - 19:10 35m break
-19:10 refactoring
+19:10 refactoring, bugfixing
 
 breaks: 
 working time: 
 
 END Submission
 
-total time:
+total time: 

@@ -7,7 +7,7 @@ class TestPromptTemplate(unittest.TestCase):
     def setUp(self):
         self.test_dir = Path(__file__).parent
         self.template_path = self.test_dir / "test_template.txt"
-        self.template_path.write_text("Hello ${name}!", encoding="utf-8")
+        self.template_path.write_text("Hello {{name}}!", encoding="utf-8")
 
     def tearDown(self):
         if self.template_path.exists():
