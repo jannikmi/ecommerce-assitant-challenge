@@ -65,7 +65,6 @@ ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 - ensure no internal error messages get surfaced to the user
 - move the agent logic outside of the server.py
 - move MCP tool and resource definition outside the main server config module
-- add multiple Makefile files for useful commands (for every component): docker build, running tests, ...
 - flexibility: mount and load the settings files from outside the container image. (or use ENV variables)
 - improve code quality: follow good practices. Zen of Python, DRY-principle, etc.
 - constants instead of "magic strings"
