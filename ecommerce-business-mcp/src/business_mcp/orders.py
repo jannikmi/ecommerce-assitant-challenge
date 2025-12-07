@@ -6,6 +6,9 @@ from datetime import datetime, timedelta
 from typing import Optional
 from thefuzz import fuzz
 
+# Fuzzy matching threshold for product name matching (0-100 scale)
+FUZZY_MATCH_THRESHOLD: int = 80
+
 
 def is_order_cancellable(order: Order, current_time: datetime) -> bool:
     """
@@ -75,7 +78,7 @@ def find_order_by_product(db: Database, user_id: str, product_name: str) -> Opti
     
     for order in user_orders:
         for product_entry in order.products:
-            if fuzz.ratio(product_name.lower(), product_entry.name.lower()) > 80: # Fuzzy match threshold
+            if fuzz.ratio(product_name.lower(), product_entry.name.lower()) > FUZZY_MATCH_THRESHOLD:
                 matching_orders.append(order)
                 break  # Only add each order once, even if multiple products match
     

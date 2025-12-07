@@ -20,6 +20,21 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def _create_user_friendly_error_response(message: str) -> HTTPException:
+    """Create a user-friendly HTTP error response.
+    
+    Args:
+        message: User-friendly error message
+        
+    Returns:
+        HTTPException with status code 500 and user-friendly message
+    """
+    return HTTPException(
+        status_code=500,
+        detail=message
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for FastAPI app startup and shutdown.
@@ -245,9 +260,11 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
         )
         
         # Transform to API response format
+        # Include handover chain from AgentResponse
         chat_response = _transform_agent_response(
             orchestrator_response,
-            orchestrator_response.agent_name
+            orchestrator_response.agent_name,
+            handover=orchestrator_response.handover
         )
         
         logger.info(
@@ -259,24 +276,21 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
         
     except LLMError as e:
         logger.error(f"LLM error: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"LLM error: {str(e)}"
+        raise _create_user_friendly_error_response(
+            "I'm having trouble processing your request. Please try again."
         )
     except AgentBaseError as e:
         logger.error(f"Agent error: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Agent execution failed: {str(e)}"
+        raise _create_user_friendly_error_response(
+            "I encountered an issue processing your request. Please try again."
         )
     except HTTPException:
         # Re-raise HTTP exceptions as-is
         raise
     except Exception as e:
         logger.error(f"Unexpected error in chat endpoint: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
+        raise _create_user_friendly_error_response(
+            "I'm having trouble processing your request right now. Please try again."
         )
 
 
