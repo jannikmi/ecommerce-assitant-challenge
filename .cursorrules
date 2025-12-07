@@ -1,0 +1,129 @@
+# Cursor Rules for E-commerce Assistant Challenge
+
+## Python Command Execution
+
+**ALWAYS use `uv run` instead of direct `python` commands.**
+
+- Use `uv run python ...` instead of `python ...`
+- Use `uv run pytest ...` instead of `pytest ...`
+- Use `uv run python -m ...` instead of `python -m ...`
+- Avoid unnecessary `cd` commands - `uv run` works from project root
+- Root level: `uv run pytest tests/`
+- Component-specific: `cd <component> && uv run pytest tests/`
+
+✅ `uv run python -m pytest tests/` | ❌ `python -m pytest tests/`
+
+## Project Structure
+
+Multi-component project:
+- Root workspace with shared dependencies
+- `ecommerce-assistant-api/` - API service component
+- `ecommerce-business-mcp/` - MCP server component
+- `shared/` - Shared schemas and code
+
+## Testing Requirements
+
+**CRITICAL: All changes MUST be tested before completing a task.**
+
+- Run tests after code changes: `uv run pytest`
+- Ensure all existing tests pass before completing
+- Add tests for new features/bug fixes
+- Fix test failures before completing task
+- Never complete with failing tests
+
+Workflow: Make changes → Run tests → Fix failures → Verify pass → Complete
+
+## Python 3 Best Practices
+
+### Type Hints and Annotations
+
+**ALWAYS use type hints. Python 3.11+ supports built-in annotations:**
+
+- Use `list[Type]`, `dict[K, V]`, `tuple[Type]`, `set[Type]` directly (no `typing` import needed)
+- Use `X | Y` for unions, `X | None` for nullable types
+- Only import from `typing` for complex types (`Protocol`, `TypeVar`, `Generic`)
+- Use `collections.abc` types for abstract base classes
+
+✅ `def process(orders: list[Order], limit: int | None = None) -> dict[str, int]:`
+❌ `def process(orders: List[Order], limit: Optional[int] = None) -> Dict[str, int]:`
+
+### Modern Python Features (3.11+)
+
+- Use `match/case` for pattern matching
+- Use `@dataclass` or `@dataclass(frozen=True)` for data containers
+- Prefer `enum.StrEnum` for constants
+- Use `pathlib.Path` instead of `os.path`
+- Use f-strings (never `.format()` or `%`)
+- Use context managers (`with` statements)
+
+### Code Style
+
+- Follow PEP 8: snake_case for functions, PascalCase for classes
+- Keep functions small and focused (single responsibility)
+- Use `_` prefix for private attributes/methods
+- Maximum line length: 100 characters
+- **Always apply DRY principle** - extract common logic, use helper functions, refactor duplicates
+
+### Error Handling
+
+- Use specific exception types (ValueError, TypeError, KeyError, etc.)
+- Create custom exceptions when needed
+- Never use bare `except:` - always catch specific exceptions
+- Use `raise ... from ...` for exception chaining
+- Use `contextlib.suppress()` for intentionally ignoring exceptions
+
+### Async/Await Patterns
+
+- Use `async def` for async functions, `await` for async operations
+- Use `asyncio.gather()` or `asyncio.create_task()` for concurrency
+- Use `async with` for async context managers
+- Use `pytest-asyncio` for async tests
+
+### Imports
+
+- Standard library → Third-party → Local imports
+- Use absolute imports (prefer over relative)
+- Group imports with blank lines
+- Use `TYPE_CHECKING` for type-only imports
+
+### Configuration and Environment Variables
+
+**Use `environs` library (not `os.environ` directly):**
+
+- Create `Env()` instances in settings modules
+- Use `env.read_env()` to load `.env` files
+- Use type-safe methods: `env.str()`, `env.int()`, `env.bool()`
+- Combine with Pydantic BaseSettings for structured configuration
+
+✅ `from environs import Env; env = Env(); env.read_env()`
+❌ `import os; api_key = os.environ.get("KEY")`
+
+### Documentation
+
+**Use Google-style docstrings:**
+
+- Docstrings for all public functions, classes, modules
+- Format: Summary line, blank line, then Args/Returns/Raises sections
+- Include parameter descriptions, return types, exceptions
+
+### Testing
+
+- Descriptive names: `test_<functionality>_<condition>_<expected_result>`
+- Use fixtures for setup/teardown
+- **Parameterize with `@pytest.mark.parametrize` wherever possible**
+- Mock external dependencies
+- Test edge cases and errors
+- Use `pytest.raises()` for exceptions
+- Keep tests isolated and independent
+
+✅ `@pytest.mark.parametrize("order_id,expected", [("123", Status.CANCELLED), ...])`
+
+### Data Structures and Performance
+
+- Choose appropriate structures: `dict`, `list`, `set`, `tuple`
+- Use `collections.defaultdict` and `collections.Counter` when appropriate
+- Prefer comprehensions when readable
+- Use generators (`yield`) for large datasets
+- Use `functools.lru_cache` for expensive computations
+- Prefer `isinstance()` over `type()` checks
+- Avoid premature optimization - write clear code first
