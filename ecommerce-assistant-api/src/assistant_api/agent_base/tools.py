@@ -6,6 +6,7 @@ We use ONLY the official SDK: https://github.com/modelcontextprotocol/python-sdk
 """
 
 import asyncio
+import logging
 import os
 from typing import Dict, Any, List, Optional
 from contextlib import AsyncExitStack
@@ -15,14 +16,23 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from assistant_api.agent_base.exceptions import ToolError
 
+logger = logging.getLogger(__name__)
+
+
 class MCPClientBinding:
     """
     Binds to an MCP server using streamable HTTP transport.
+    
+    Provides access to both tools and resources from the MCP server.
+    Resources are automatically converted to tools for OpenAI compatibility.
     """
     def __init__(self, server_url: str):
         self.server_url = server_url
         self.session: Optional[ClientSession] = None
         self._exit_stack = AsyncExitStack()
+        # Cache for tool and resource mappings
+        self._tools_cache: Optional[List[Dict[str, Any]]] = None
+        self._resources_cache: Optional[List[Dict[str, Any]]] = None
 
     async def connect(self):
         """Connects to the MCP server via streamable HTTP transport."""
@@ -35,17 +45,33 @@ class MCPClientBinding:
                 ClientSession(http_transport[0], http_transport[1])
             )
             await self.session.initialize()
+            logger.info(f"Connected to MCP server at {self.server_url}")
         except Exception as e:
             raise ToolError(f"Failed to connect to MCP server at {self.server_url}: {e}")
 
     async def close(self):
         """Closes the connection."""
         await self._exit_stack.aclose()
+        # Clear caches on disconnect
+        self._tools_cache = None
+        self._resources_cache = None
+        logger.debug(f"Closed connection to MCP server at {self.server_url}")
 
-    async def list_tools(self) -> List[Dict[str, Any]]:
-        """Lists available tools in OpenAI format."""
+    async def list_tools(self, use_cache: bool = True) -> List[Dict[str, Any]]:
+        """Lists available tools in OpenAI format.
+        
+        Args:
+            use_cache: If True, returns cached tools if available. If False, 
+                      refreshes the cache from the server.
+        
+        Returns:
+            List of tool definitions in OpenAI format.
+        """
         if not self.session:
             raise ToolError("MCP client not connected")
+        
+        if use_cache and self._tools_cache is not None:
+            return self._tools_cache
         
         try:
             result = await self.session.list_tools()
@@ -59,66 +85,364 @@ class MCPClientBinding:
                         "parameters": tool.inputSchema
                     }
                 })
+            self._tools_cache = tools
+            logger.debug(f"Listed {len(tools)} tools from MCP server")
             return tools
         except Exception as e:
-             raise ToolError(f"Failed to list tools: {e}")
+            raise ToolError(f"Failed to list tools: {e}")
 
     async def call_tool(self, name: str, arguments: Dict[str, Any]) -> Any:
-        """Calls a tool on the MCP server."""
+        """Calls a tool on the MCP server.
+        
+        Args:
+            name: Name of the tool to call.
+            arguments: Dictionary of arguments to pass to the tool.
+        
+        Returns:
+            Tool execution result. For text content, returns a list of text strings.
+            For structured content, returns the parsed result.
+        """
         if not self.session:
             raise ToolError("MCP client not connected")
         
         try:
             result = await self.session.call_tool(name, arguments)
             if result.isError:
-                 raise ToolError(f"Tool execution failed: {result}")
-            # Assuming result.content is a list of TextContent or ImageContent
-            # We'll just return the text content for now
-            return [c.text for c in result.content if hasattr(c, "text")]
+                raise ToolError(f"Tool execution failed: {result}")
+            
+            # Extract text content from result
+            # result.content is a list of TextContent or ImageContent objects
+            text_contents = [c.text for c in result.content if hasattr(c, "text") and c.text is not None]
+            
+            # Return single string if one result, list if multiple
+            if len(text_contents) == 1:
+                return text_contents[0]
+            elif len(text_contents) > 1:
+                return text_contents
+            else:
+                # No text content, return empty string or structured result
+                return ""
         except Exception as e:
             raise ToolError(f"Failed to call tool {name}: {e}")
+
+    async def list_resources(self, use_cache: bool = True) -> List[Dict[str, Any]]:
+        """Lists available resources from the MCP server.
+        
+        Resources are returned in a format that can be converted to tools
+        for OpenAI compatibility.
+        
+        Args:
+            use_cache: If True, returns cached resources if available. If False,
+                      refreshes the cache from the server.
+        
+        Returns:
+            List of resource definitions with URI templates and metadata.
+        """
+        if not self.session:
+            raise ToolError("MCP client not connected")
+        
+        if use_cache and self._resources_cache is not None:
+            return self._resources_cache
+        
+        try:
+            result = await self.session.list_resources()
+            resources = []
+            for resource in result.resources:
+                resources.append({
+                    "uri": resource.uri,
+                    "name": resource.name,
+                    "description": resource.description or "",
+                    "mimeType": resource.mimeType
+                })
+            self._resources_cache = resources
+            logger.debug(f"Listed {len(resources)} resources from MCP server")
+            return resources
+        except Exception as e:
+            raise ToolError(f"Failed to list resources: {e}")
+
+    async def read_resource(self, uri: str) -> str:
+        """Reads a resource from the MCP server by URI.
+        
+        Args:
+            uri: Resource URI (e.g., "orders://user123/ORD-0001").
+        
+        Returns:
+            Resource content as a string (typically JSON).
+        """
+        if not self.session:
+            raise ToolError("MCP client not connected")
+        
+        try:
+            result = await self.session.read_resource(uri)
+            # Extract text content from result.contents
+            if result.contents:
+                text_contents = [c.text for c in result.contents if hasattr(c, "text") and c.text is not None]
+                if text_contents:
+                    # Return single string if one result, join if multiple
+                    if len(text_contents) == 1:
+                        return text_contents[0]
+                    else:
+                        return "\n".join(text_contents)
+            return ""
+        except Exception as e:
+            raise ToolError(f"Failed to read resource {uri}: {e}")
+
+    def _convert_resource_to_tool(self, resource: Dict[str, Any]) -> Dict[str, Any]:
+        """Converts an MCP resource to an OpenAI-compatible tool.
+        
+        This allows resources to be used as tools in OpenAI function calling.
+        The tool will call read_resource internally when invoked.
+        
+        Args:
+            resource: Resource definition from list_resources().
+        
+        Returns:
+            Tool definition in OpenAI format.
+        """
+        # Extract URI template parameters (e.g., "orders://{user_id}/{order_id}")
+        uri_template = resource["uri"]
+        
+        # Parse URI template to extract parameters
+        # Format: "scheme://{param1}/{param2}" or "scheme://{param1}"
+        import re
+        param_pattern = r"\{(\w+)\}"
+        params = re.findall(param_pattern, uri_template)
+        
+        # Create tool schema
+        properties = {}
+        required = []
+        for param in params:
+            properties[param] = {
+                "type": "string",
+                "description": f"Parameter for resource URI: {param}"
+            }
+            required.append(param)
+        
+        # Generate tool name from resource name or URI template
+        # Use resource name if available, otherwise derive from URI scheme
+        if resource.get("name"):
+            tool_name = f"read_{resource['name']}"
+        else:
+            # Extract scheme from URI (e.g., "orders" from "orders://{user_id}")
+            scheme = uri_template.split("://")[0]
+            # Convert to snake_case and create readable name
+            tool_name = f"read_{scheme.replace('-', '_')}_resource"
+        
+        # Generate description from resource description or URI
+        description = resource.get("description", "")
+        if not description:
+            description = f"Read resource from {uri_template}"
+        
+        return {
+            "type": "function",
+            "function": {
+                "name": tool_name,
+                "description": description,
+                "parameters": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": required,
+                    "additionalProperties": False
+                }
+            },
+            "_is_resource": True,  # Internal flag to identify resource-based tools
+            "_resource_uri_template": uri_template  # Store original URI template
+        }
+
+    async def get_all_tools_and_resources(self, use_cache: bool = True) -> List[Dict[str, Any]]:
+        """Gets all tools and resources, converting resources to tools for OpenAI compatibility.
+        
+        Args:
+            use_cache: If True, uses cached values if available.
+        
+        Returns:
+            Combined list of tools and resource-based tools in OpenAI format.
+        """
+        tools = await self.list_tools(use_cache=use_cache)
+        resources = await self.list_resources(use_cache=use_cache)
+        
+        # Convert resources to tools
+        resource_tools = [self._convert_resource_to_tool(r) for r in resources]
+        
+        return tools + resource_tools
 
 
 class ToolRegistry:
     """
     Registry for managing MCP tool bindings.
+    
+    Provides efficient tool execution with caching and proper error handling.
+    Supports both tools and resources (converted to tools for OpenAI compatibility).
     """
     def __init__(self):
         self.bindings: List[MCPClientBinding] = []
+        # Cache tool name to binding mapping for efficient lookups
+        self._tool_to_binding: Dict[str, MCPClientBinding] = {}
+        self._cache_valid = False
 
     def register_mcp_server(self, server_url: str):
         """Registers an MCP server by URL."""
         binding = MCPClientBinding(server_url)
         self.bindings.append(binding)
+        # Invalidate cache when new server is registered
+        self._cache_valid = False
 
     async def start(self):
         """Starts all MCP clients."""
         for binding in self.bindings:
             await binding.connect()
+        # Build cache after all connections are established
+        await self._refresh_cache()
 
     async def stop(self):
         """Stops all MCP clients."""
         for binding in self.bindings:
             await binding.close()
+        self._tool_to_binding.clear()
+        self._cache_valid = False
+
+    async def _refresh_cache(self):
+        """Refreshes the tool-to-binding cache."""
+        self._tool_to_binding.clear()
+        for binding in self.bindings:
+            try:
+                # Get both tools and resource-based tools
+                all_tools = await binding.get_all_tools_and_resources(use_cache=True)
+                for tool in all_tools:
+                    tool_name = tool["function"]["name"]
+                    if tool_name in self._tool_to_binding:
+                        logger.warning(
+                            f"Tool {tool_name} exists in multiple MCP servers. "
+                            f"Using first binding: {self._tool_to_binding[tool_name].server_url}"
+                        )
+                    else:
+                        self._tool_to_binding[tool_name] = binding
+            except Exception as e:
+                logger.error(f"Failed to cache tools from {binding.server_url}: {e}", exc_info=True)
+        self._cache_valid = True
+        logger.debug(f"Cached {len(self._tool_to_binding)} tools across {len(self.bindings)} MCP server(s)")
 
     async def get_all_tools(self) -> List[Dict[str, Any]]:
-        """Aggregates all tools from registered servers."""
+        """Aggregates all tools and resources from registered servers.
+        
+        Resources are automatically converted to tools for OpenAI compatibility.
+        Internal metadata fields are removed before returning.
+        
+        Returns:
+            List of all tools (including resource-based tools) in OpenAI format,
+            with internal metadata fields removed.
+        """
+        if not self._cache_valid:
+            await self._refresh_cache()
+        
         all_tools = []
+        seen_tools = set()
         for binding in self.bindings:
-            tools = await binding.list_tools()
-            all_tools.extend(tools)
+            try:
+                tools = await binding.get_all_tools_and_resources(use_cache=True)
+                for tool in tools:
+                    tool_name = tool["function"]["name"]
+                    if tool_name not in seen_tools:
+                        # Create a clean copy without internal metadata
+                        clean_tool = {
+                            "type": tool["type"],
+                            "function": tool["function"].copy()
+                        }
+                        # Preserve internal flags for agent filtering, but don't send to LLM
+                        # The agent will filter these out before sending to LLM
+                        if tool.get("_is_resource"):
+                            clean_tool["_is_resource"] = True
+                            clean_tool["_resource_uri_template"] = tool["_resource_uri_template"]
+                        all_tools.append(clean_tool)
+                        seen_tools.add(tool_name)
+            except Exception as e:
+                logger.error(f"Failed to get tools from {binding.server_url}: {e}", exc_info=True)
+        
         return all_tools
 
     async def execute_tool(self, name: str, arguments: Dict[str, Any]) -> Any:
-        """Executes a tool by name, searching through registered servers."""
-        # Note: This simple implementation assumes unique tool names across servers.
+        """Executes a tool by name, searching through registered servers.
+        
+        Uses cached tool-to-binding mapping for efficient lookups.
+        Handles both regular tools and resource-based tools.
+        
+        Args:
+            name: Name of the tool to execute.
+            arguments: Dictionary of arguments for the tool.
+        
+        Returns:
+            Tool execution result.
+        
+        Raises:
+            ToolError: If tool is not found or execution fails.
+        """
+        # Refresh cache if invalid
+        if not self._cache_valid:
+            await self._refresh_cache()
+        
+        # Check cache first for efficient lookup
+        if name in self._tool_to_binding:
+            binding = self._tool_to_binding[name]
+            try:
+                # Check if this is a resource-based tool
+                tools = await binding.get_all_tools_and_resources(use_cache=True)
+                tool_def = next((t for t in tools if t["function"]["name"] == name), None)
+                
+                if tool_def and tool_def.get("_is_resource"):
+                    # This is a resource-based tool - construct URI and read resource
+                    uri_template = tool_def["_resource_uri_template"]
+                    try:
+                        # Build URI from arguments
+                        uri = uri_template.format(**arguments)
+                        logger.debug(f"Reading resource: {uri}")
+                        return await binding.read_resource(uri)
+                    except KeyError as e:
+                        raise ToolError(
+                            f"Missing required parameter for resource {name}: {e}. "
+                            f"Required parameters: {list(tool_def['function']['parameters']['properties'].keys())}"
+                        )
+                    except Exception as e:
+                        logger.error(f"Failed to read resource {uri_template}: {e}", exc_info=True)
+                        raise ToolError(f"Failed to read resource {name}: {e}")
+                else:
+                    # Regular tool - call directly
+                    return await binding.call_tool(name, arguments)
+            except Exception as e:
+                logger.error(
+                    f"Failed to execute tool {name} on {binding.server_url}: {e}",
+                    exc_info=True
+                )
+                raise ToolError(f"Failed to execute tool {name}: {e}")
+        
+        # Fallback: search all bindings (cache miss or new tool)
+        logger.warning(f"Tool {name} not found in cache, searching all bindings...")
         for binding in self.bindings:
             try:
-                # Check if tool exists on this server
-                tools = await binding.list_tools()
-                if any(t["function"]["name"] == name for t in tools):
-                    return await binding.call_tool(name, arguments)
-            except Exception:
+                tools = await binding.get_all_tools_and_resources(use_cache=False)
+                tool_def = next((t for t in tools if t["function"]["name"] == name), None)
+                
+                if tool_def:
+                    # Update cache
+                    self._tool_to_binding[name] = binding
+                    
+                    if tool_def.get("_is_resource"):
+                        uri_template = tool_def["_resource_uri_template"]
+                        try:
+                            uri = uri_template.format(**arguments)
+                            logger.debug(f"Reading resource: {uri}")
+                            return await binding.read_resource(uri)
+                        except KeyError as e:
+                            raise ToolError(
+                                f"Missing required parameter for resource {name}: {e}. "
+                                f"Required parameters: {list(tool_def['function']['parameters']['properties'].keys())}"
+                            )
+                        except Exception as e:
+                            logger.error(f"Failed to read resource {uri_template}: {e}", exc_info=True)
+                            raise ToolError(f"Failed to read resource {name}: {e}")
+                    else:
+                        return await binding.call_tool(name, arguments)
+            except Exception as e:
+                logger.debug(f"Tool {name} not found on {binding.server_url}: {e}")
                 continue
         
         raise ToolError(f"Tool {name} not found in any registered MCP server.")

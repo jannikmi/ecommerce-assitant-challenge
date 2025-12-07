@@ -28,9 +28,24 @@ Disclaimers:
 - usage of AsyncOpenAI from the official openai SDK
 - use tool calling and structured output OpenAI API features directly for stability
 - single component agent service (not separating the different agents into separate microservices)
-- use MCP (official Python SDK: https://github.com/modelcontextprotocol/python-sdk) with mock logic to mock APIs. lifespan to ensure session handling
+- use MCP with mock logic to mock APIs. lifespan to ensure session handling
 - implement find_order_by_product with fuzzy matching: use the thefuzz library (formerly fuzzywuzzy) which uses Levenshtein Distance to calculate differences between sequences. improvement in the backlog
 - multi-stage docker files with non root user for security
+
+
+Why Local Tools Instead of MCP?
+Orchestrator tools need to coordinate multiple agents/services
+They need access to agent instances and RAGService
+They enforce workflow guarantees that can't be expressed in MCP
+MCP tools are for business logic; orchestrator tools are for workflow coordination
+
+Why Automatic Order Identification?
+Guarantees correct behavior regardless of orchestrator decisions
+Simplifies orchestrator prompt (no need to explain identification workflow)
+Reduces error cases (tools handle prerequisites internally)
+Aligns with user requirement: "system MUST NOT rely on orchestrator making right decisions"
+
+
 
 Folder Structure:
 - separate prompt

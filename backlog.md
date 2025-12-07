@@ -2,7 +2,6 @@
 
 ## Core task
 
-- microservice architecture: separating MCP server
 
 - multi-agent architecture: a primary orchestrator delegates tasks to specialized components. separate MCP clients
     - Order Tracking Policy:
@@ -40,6 +39,8 @@ Update Agent class with dependency injection (1 hour)
 Add configuration and testing (1-2 hours)
 Total: 4-6 hours for basic migration
 
+A detailed analysis document is available at:
+ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 
 
 ## Requirements for Production
@@ -65,8 +66,6 @@ Total: 4-6 hours for basic migration
 - performance monitoring, tests, health checks
 - auto-scaling (horizontal), load tests
 
-A detailed analysis document is available at:
-ecommerce-assistant-api/docs/state_storage_migration_analysis.md
 
 ## Code Maturity
 

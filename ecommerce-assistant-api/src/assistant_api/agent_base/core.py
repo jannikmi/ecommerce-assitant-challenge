@@ -134,13 +134,46 @@ class Agent:
         return messages
 
     async def _prepare_tools(self) -> List[Dict[str, Any]]:
-        """Retrieves enabled tools for the agent."""
-        if not self.spec.tools:
-            return []
+        """Retrieves enabled tools for the agent.
         
+        Includes:
+        - Tools explicitly listed in spec.tools
+        - All resource-based tools (GET operations, safe to include automatically)
+        
+        Returns:
+            List of tool definitions in OpenAI format, with internal metadata removed.
+        """
         all_tools = await self.tool_registry.get_all_tools()
-        # Filter tools based on spec
-        return [t for t in all_tools if t["function"]["name"] in self.spec.tools]
+        
+        if not self.spec.tools:
+            # If no tools specified, include all resource-based tools only
+            enabled_tools = [t for t in all_tools if t.get("_is_resource", False)]
+        else:
+            # Filter regular tools based on spec, but always include resource-based tools
+            enabled_tools = []
+            spec_tools_set = set(self.spec.tools)
+            
+            for tool in all_tools:
+                tool_name = tool["function"]["name"]
+                is_resource = tool.get("_is_resource", False)
+                
+                # Include if: (1) explicitly in spec.tools, or (2) is a resource-based tool
+                if tool_name in spec_tools_set or is_resource:
+                    enabled_tools.append(tool)
+        
+        # Remove internal metadata fields before sending to LLM
+        clean_tools = []
+        for tool in enabled_tools:
+            # Ensure tool has required fields with defaults
+            clean_tool = {
+                "type": tool.get("type", "function"),  # Default to "function" if missing
+                "function": tool.get("function", {})  # Default to empty dict if missing
+            }
+            # Only add if function is not empty (valid tool)
+            if clean_tool["function"]:
+                clean_tools.append(clean_tool)
+        
+        return clean_tools
 
     async def _handle_tool_calls(
         self,
