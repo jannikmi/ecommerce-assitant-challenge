@@ -20,6 +20,8 @@ class AgentResponse:
     response_data: BaseModel
     agent_name: str
     tool_calls: List[Dict[str, Any]] = field(default_factory=list)
+    handover: Optional[str] = field(default=None)
+    """Agent handover chain (e.g., "OrderIdentificationAgent → OrderCancellationAgent")"""
 
 class Agent:
     """

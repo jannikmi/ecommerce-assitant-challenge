@@ -16,6 +16,123 @@ from assistant_api.schemas.order_identification import OrderIdentificationInput,
 logger = logging.getLogger(__name__)
 
 
+def _extend_handover_chain(
+    handover_chain: list[str],
+    handover: str
+) -> None:
+    """Extend handover chain with a handover string (may be a chain or single agent).
+    
+    Args:
+        handover_chain: List to extend with agent names (modified in-place)
+        handover: Handover string, either a single agent name or a chain like "Agent1 → Agent2"
+    """
+    if " → " in handover:
+        # Already a chain, append to our chain
+        handover_chain.extend(handover.split(" → "))
+    else:
+        # Single agent, add to chain
+        handover_chain.append(handover)
+
+
+def _add_handover_to_result(
+    result: Dict[str, Any],
+    handover_chain: list[str],
+    nested_tool_calls: list[Dict[str, Any]]
+) -> None:
+    """Add handover chain and nested tool calls to result dictionary.
+    
+    Args:
+        result: Result dictionary to modify in-place
+        handover_chain: List of agent names in the handover chain
+        nested_tool_calls: List of nested tool calls from agents in the chain
+    """
+    if handover_chain:
+        result["_handover"] = " → ".join(handover_chain)
+        result["_nested_tool_calls"] = nested_tool_calls
+
+
+async def _identify_order_if_needed(
+    session_id: str,
+    user_id: str,
+    product_name: Optional[str],
+    order_id: Optional[str],
+    identification_agent: Agent,
+    handover_chain: list[str],
+    nested_tool_calls: list[Dict[str, Any]]
+) -> tuple[Optional[str], Dict[str, Any] | None]:
+    """Identify order if order_id is not provided.
+    
+    Calls OrderIdentificationAgent to find the order, tracks handovers and tool calls.
+    
+    Args:
+        session_id: Session ID for maintaining conversational context
+        user_id: User ID to search orders for
+        product_name: Optional product name to identify order by
+        order_id: Optional order ID (if provided, skips identification)
+        identification_agent: OrderIdentificationAgent instance
+        handover_chain: List to append agent names to (modified in-place)
+        nested_tool_calls: List to append tool calls to (modified in-place)
+    
+    Returns:
+        Tuple of (order_id, error_result_dict). If identification succeeds, returns
+        (order_id, None). If identification fails, returns (None, error_result_dict).
+        If order_id was already provided, returns (order_id, None) without calling agent.
+    """
+    if order_id:
+        return order_id, None
+    
+    logger.info(f"Order ID not provided, identifying order via OrderIdentificationAgent (session_id={session_id})")
+    
+    identification_input = OrderIdentificationInput(user_id=user_id)
+    
+    if product_name:
+        task_input = f"Find my order for {product_name}"
+    else:
+        task_input = "Find my order"
+    
+    try:
+        identification_response = await identification_agent.run(
+            session_id=session_id,
+            task_input=task_input,
+            structured_input=identification_input
+        )
+        
+        # Track handover and collect tool calls
+        handover_chain.append(identification_response.agent_name)
+        nested_tool_calls.extend(identification_response.tool_calls)
+        
+        # If identification agent had a handover, include it in the chain
+        if identification_response.handover:
+            _extend_handover_chain(handover_chain, identification_response.handover)
+        
+        identification_data: OrderIdentificationResponse = identification_response.response_data
+        
+        # Check if identification succeeded
+        if identification_data.status != "success" or not identification_data.order_id:
+            error_msg = identification_data.message or "Failed to identify order"
+            logger.warning(f"Order identification failed: {error_msg} (session_id={session_id})")
+            result = {
+                "status": "error",
+                "message": error_msg,
+                "error_code": identification_data.error_code
+            }
+            _add_handover_to_result(result, handover_chain, nested_tool_calls)
+            return None, result
+        
+        identified_order_id = identification_data.order_id
+        logger.info(f"Order identified: {identified_order_id} (session_id={session_id})")
+        return identified_order_id, None
+        
+    except Exception as e:
+        logger.error(f"Order identification failed with exception: {e} (session_id={session_id})", exc_info=True)
+        result = {
+            "status": "error",
+            "message": f"Failed to identify order: {str(e)}"
+        }
+        _add_handover_to_result(result, handover_chain, nested_tool_calls)
+        return None, result
+
+
 async def trigger_order_cancellation(
     session_id: str,
     user_id: str,
@@ -49,58 +166,43 @@ async def trigger_order_cancellation(
     if not tool_registry:
         raise ValueError("tool_registry is required")
     
+    # Track handovers and nested tool calls
+    handover_chain: list[str] = []
+    nested_tool_calls: list[Dict[str, Any]] = []
+    
     # Step 1: Identify order if order_id is not provided
-    if not order_id:
-        logger.info(f"Order ID not provided, identifying order via OrderIdentificationAgent (session_id={session_id})")
-        
-        # Build identification input
-        identification_input = OrderIdentificationInput(user_id=user_id)
-        
-        # Build task input for identification agent
-        # Use product_name if provided, otherwise use a generic message
-        if product_name:
-            task_input = f"Find my order for {product_name}"
-        else:
-            task_input = "Find my order"
-        
-        try:
-            identification_response = await identification_agent.run(
-                session_id=session_id,
-                task_input=task_input,
-                structured_input=identification_input
-            )
-            
-            identification_data: OrderIdentificationResponse = identification_response.response_data
-            
-            # Check if identification succeeded
-            if identification_data.status != "success" or not identification_data.order_id:
-                error_msg = identification_data.message or "Failed to identify order"
-                logger.warning(f"Order identification failed: {error_msg} (session_id={session_id})")
-                return json.dumps({
-                    "status": "error",
-                    "message": error_msg,
-                    "error_code": identification_data.error_code
-                })
-            
-            order_id = identification_data.order_id
-            logger.info(f"Order identified: {order_id} (session_id={session_id})")
-            
-        except Exception as e:
-            logger.error(f"Order identification failed with exception: {e} (session_id={session_id})", exc_info=True)
-            return json.dumps({
-                "status": "error",
-                "message": f"Failed to identify order: {str(e)}"
-            })
+    identified_order_id, error_result = await _identify_order_if_needed(
+        session_id=session_id,
+        user_id=user_id,
+        product_name=product_name,
+        order_id=order_id,
+        identification_agent=identification_agent,
+        handover_chain=handover_chain,
+        nested_tool_calls=nested_tool_calls
+    )
+    
+    if error_result:
+        return json.dumps(error_result)
+    
+    order_id = identified_order_id
     
     # Step 2: Cancel the order via MCP tool
     logger.info(f"Proceeding with cancellation for order {order_id} (session_id={session_id})")
     
     try:
         # Call MCP tool: cancel_order
+        cancel_tool_input = {"input": {"order_id": order_id}}
         cancellation_result = await tool_registry.execute_tool(
             "cancel_order",
-            {"input": {"order_id": order_id}}
+            cancel_tool_input
         )
+        
+        # Track MCP tool call in nested tool calls
+        nested_tool_calls.append({
+            "tool": "cancel_order",
+            "input": cancel_tool_input,
+            "result": cancellation_result
+        })
         
         # Parse the result (MCP tool returns CancelOrderResponse)
         if isinstance(cancellation_result, str):
@@ -118,16 +220,21 @@ async def trigger_order_cancellation(
         if cancellation_data.get("error_code"):
             result["error_code"] = cancellation_data["error_code"]
         
+        # Include handover chain and nested tool calls in result
+        _add_handover_to_result(result, handover_chain, nested_tool_calls)
+        
         logger.info(f"Cancellation completed with status: {result['status']} (session_id={session_id}, order_id={order_id})")
         return json.dumps(result)
         
     except Exception as e:
         logger.error(f"Order cancellation failed with exception: {e} (session_id={session_id}, order_id={order_id})", exc_info=True)
-        return json.dumps({
+        result = {
             "status": "error",
             "message": f"Failed to cancel order: {str(e)}",
             "order_id": order_id
-        })
+        }
+        _add_handover_to_result(result, handover_chain, nested_tool_calls)
+        return json.dumps(result)
 
 
 async def get_order_tracking(
@@ -163,54 +270,43 @@ async def get_order_tracking(
     if not tool_registry:
         raise ValueError("tool_registry is required")
     
+    # Track handovers and nested tool calls
+    handover_chain: list[str] = []
+    nested_tool_calls: list[Dict[str, Any]] = []
+    
     # Step 1: Identify order if order_id is not provided
-    if not order_id:
-        logger.info(f"Order ID not provided, identifying order via OrderIdentificationAgent (session_id={session_id})")
-        
-        identification_input = OrderIdentificationInput(user_id=user_id)
-        
-        if product_name:
-            task_input = f"Find my order for {product_name}"
-        else:
-            task_input = "Find my order"
-        
-        try:
-            identification_response = await identification_agent.run(
-                session_id=session_id,
-                task_input=task_input,
-                structured_input=identification_input
-            )
-            
-            identification_data: OrderIdentificationResponse = identification_response.response_data
-            
-            if identification_data.status != "success" or not identification_data.order_id:
-                error_msg = identification_data.message or "Failed to identify order"
-                logger.warning(f"Order identification failed: {error_msg} (session_id={session_id})")
-                return json.dumps({
-                    "status": "error",
-                    "message": error_msg,
-                    "error_code": identification_data.error_code
-                })
-            
-            order_id = identification_data.order_id
-            logger.info(f"Order identified: {order_id} (session_id={session_id})")
-            
-        except Exception as e:
-            logger.error(f"Order identification failed with exception: {e} (session_id={session_id})", exc_info=True)
-            return json.dumps({
-                "status": "error",
-                "message": f"Failed to identify order: {str(e)}"
-            })
+    identified_order_id, error_result = await _identify_order_if_needed(
+        session_id=session_id,
+        user_id=user_id,
+        product_name=product_name,
+        order_id=order_id,
+        identification_agent=identification_agent,
+        handover_chain=handover_chain,
+        nested_tool_calls=nested_tool_calls
+    )
+    
+    if error_result:
+        return json.dumps(error_result)
+    
+    order_id = identified_order_id
     
     # Step 2: Get tracking information via MCP resource
     logger.info(f"Retrieving tracking information for order {order_id} (session_id={session_id})")
     
     try:
         # Call MCP resource: order-tracking://{user_id}/{order_id}
+        tracking_tool_input = {"user_id": user_id, "order_id": order_id}
         tracking_result = await tool_registry.execute_tool(
             "read_order_tracking_resource",
-            {"user_id": user_id, "order_id": order_id}
+            tracking_tool_input
         )
+        
+        # Track MCP tool call in nested tool calls
+        nested_tool_calls.append({
+            "tool": "read_order_tracking_resource",
+            "input": tracking_tool_input,
+            "result": tracking_result
+        })
         
         # Parse the result (MCP resource returns JSON string)
         if isinstance(tracking_result, str):
@@ -221,11 +317,13 @@ async def get_order_tracking(
         # If result is None or empty, order not found
         if not tracking_data or tracking_data == "null":
             logger.warning(f"Tracking information not found for order {order_id} (session_id={session_id})")
-            return json.dumps({
+            result = {
                 "status": "error",
                 "message": f"Tracking information not found for order {order_id}",
                 "order_id": order_id
-            })
+            }
+            _add_handover_to_result(result, handover_chain, nested_tool_calls)
+            return json.dumps(result)
         
         result = {
             "status": "success",
@@ -233,16 +331,20 @@ async def get_order_tracking(
             "tracking": tracking_data
         }
         
+        _add_handover_to_result(result, handover_chain, nested_tool_calls)
+        
         logger.info(f"Tracking information retrieved successfully (session_id={session_id}, order_id={order_id})")
         return json.dumps(result)
         
     except Exception as e:
         logger.error(f"Failed to retrieve tracking information: {e} (session_id={session_id}, order_id={order_id})", exc_info=True)
-        return json.dumps({
+        result = {
             "status": "error",
             "message": f"Failed to retrieve tracking information: {str(e)}",
             "order_id": order_id
-        })
+        }
+        _add_handover_to_result(result, handover_chain, nested_tool_calls)
+        return json.dumps(result)
 
 
 async def get_product_information(

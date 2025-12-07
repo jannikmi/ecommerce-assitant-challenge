@@ -34,6 +34,6 @@ class ChatResponse(BaseModel):
     )
     handover: Optional[str] = Field(
         None,
-        description="Agent handover information (not currently used)"
+        description="Agent handover chain showing which agents were involved in processing the request (e.g., 'OrderIdentificationAgent → OrderCancellationAgent'). None if no handover occurred."
     )
 

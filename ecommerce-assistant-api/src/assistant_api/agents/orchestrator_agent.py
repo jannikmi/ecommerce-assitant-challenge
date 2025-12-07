@@ -5,14 +5,15 @@ that enforce correct workflows (e.g., automatic order identification).
 """
 
 import os
+import json
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional
 
 logger = logging.getLogger(__name__)
 
 from assistant_api.agent_base.spec import AgentSpec
-from assistant_api.agent_base.core import Agent
+from assistant_api.agent_base.core import Agent, AgentResponse
 from assistant_api.agent_base.tools import ToolRegistry
 from assistant_api.inference.llm_interface import LLMInterface
 from assistant_api.schemas.orchestrator import OrchestratorResponse, OrchestratorInput
@@ -26,12 +27,21 @@ from assistant_api.agents.orchestrator_tools import (
 
 class OrchestratorAgent(Agent):
     """
-    Custom Agent class that injects session_id into orchestrator tool arguments.
+    Custom Agent class that injects session_id into orchestrator tool arguments
+    and tracks handovers from nested agent calls.
     
     Orchestrator tools need session_id to call other agents, but the LLM doesn't
     have access to session_id. This class overrides tool execution to inject
-    session_id into tool arguments for orchestrator tools.
+    session_id into tool arguments for orchestrator tools and tracks handovers
+    from nested agent calls to build a handover chain.
     """
+    
+    def __init__(self, *args, **kwargs):
+        """Initialize OrchestratorAgent with handover tracking."""
+        super().__init__(*args, **kwargs)
+        # Track handovers and nested tool calls per session
+        # Key: session_id, Value: tuple of (handover_chain, nested_tool_calls)
+        self._session_handovers: Dict[str, tuple[List[str], List[Dict[str, Any]]]] = {}
     
     async def _execute_single_tool(
         self, 
@@ -43,7 +53,17 @@ class OrchestratorAgent(Agent):
         """Executes a single tool and handles errors.
         
         For orchestrator tools (trigger_order_cancellation, get_order_tracking),
-        injects session_id into the tool arguments.
+        injects session_id into the tool arguments and extracts handover information
+        from tool results.
+        
+        Args:
+            session_id: Session ID for maintaining conversational context
+            name: Tool name
+            args: Tool arguments
+            log_entry: Tool call log entry
+            
+        Returns:
+            Tool result as string
         """
         # Inject session_id for orchestrator tools that need it
         orchestrator_tools = {"trigger_order_cancellation", "get_order_tracking"}
@@ -51,7 +71,98 @@ class OrchestratorAgent(Agent):
             args["session_id"] = session_id
         
         # Call parent implementation
-        return await super()._execute_single_tool(session_id, name, args, log_entry)
+        result_str = await super()._execute_single_tool(session_id, name, args, log_entry)
+        
+        # Extract handover information from tool results (if present)
+        # Tool results may contain _handover and _nested_tool_calls fields
+        try:
+            result_data = json.loads(result_str)
+            if isinstance(result_data, dict):
+                handover = result_data.pop("_handover", None)
+                nested_tool_calls = result_data.pop("_nested_tool_calls", [])
+                
+                if handover or nested_tool_calls:
+                    # Initialize session tracking if needed
+                    if session_id not in self._session_handovers:
+                        self._session_handovers[session_id] = ([], [])
+                    
+                    handover_chain, all_nested_tool_calls = self._session_handovers[session_id]
+                    
+                    # Add to handover chain
+                    if handover:
+                        # Parse handover chain (e.g., "Agent1 → Agent2")
+                        if " → " in handover:
+                            agents = handover.split(" → ")
+                            handover_chain.extend(agents)
+                        else:
+                            handover_chain.append(handover)
+                    
+                    # Add nested tool calls
+                    if nested_tool_calls:
+                        all_nested_tool_calls.extend(nested_tool_calls)
+                    
+                    # Update result string without _handover and _nested_tool_calls
+                    result_str = json.dumps(result_data)
+                    log_entry["result"] = result_data
+        except (json.JSONDecodeError, KeyError, TypeError):
+            # Result is not JSON or doesn't contain handover info, continue normally
+            pass
+        
+        return result_str
+    
+    def _handle_final_response(
+        self,
+        session_id: str,
+        response: Any,  # LLMResponse
+        tool_calls_log: List[Dict[str, Any]]
+    ) -> AgentResponse:
+        """Processes the final structured output from the LLM and includes handover chain.
+        
+        Overrides parent implementation to include handover chain and nested tool calls
+        in the AgentResponse.
+        
+        Args:
+            session_id: Session ID for maintaining conversational context
+            response: LLMResponse containing parsed structured output
+            tool_calls_log: List of tool call log entries
+            
+        Returns:
+            AgentResponse with handover chain and combined tool calls
+        """
+        # Get base response from parent
+        base_response = super()._handle_final_response(session_id, response, tool_calls_log)
+        
+        # Get handover chain and nested tool calls for this session
+        handover_chain: List[str] = []
+        nested_tool_calls: List[Dict[str, Any]] = []
+        
+        if session_id in self._session_handovers:
+            handover_chain, nested_tool_calls = self._session_handovers[session_id]
+            # Clean up session tracking
+            del self._session_handovers[session_id]
+        
+        # Build handover string
+        handover_str: Optional[str] = None
+        if handover_chain:
+            # Remove duplicates while preserving order
+            seen = set()
+            unique_chain = []
+            for agent in handover_chain:
+                if agent not in seen:
+                    seen.add(agent)
+                    unique_chain.append(agent)
+            handover_str = " → ".join(unique_chain)
+        
+        # Combine orchestrator tool calls with nested tool calls
+        combined_tool_calls = tool_calls_log + nested_tool_calls
+        
+        # Return AgentResponse with handover chain
+        return AgentResponse(
+            response_data=base_response.response_data,
+            agent_name=base_response.agent_name,
+            tool_calls=combined_tool_calls,
+            handover=handover_str
+        )
 
 
 def get_orchestrator_agent_spec(llm_settings: LLMSettings) -> AgentSpec:
