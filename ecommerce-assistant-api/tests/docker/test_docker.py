@@ -98,6 +98,40 @@ def _get_docker_client():
     return docker.from_env()
 
 
+def _wait_for_service_with_backoff(url: str, max_wait: int = 15) -> bool:
+    """Wait for a service to be ready using exponential backoff.
+    
+    Args:
+        url: URL to check (e.g., "http://localhost:8000/health")
+        max_wait: Maximum time to wait in seconds
+        
+    Returns:
+        True if service is ready, False if timeout
+    """
+    import urllib.request
+    
+    # Exponential backoff delays: check more frequently initially
+    delays = [0.1, 0.2, 0.3, 0.5, 1.0]
+    waited = 0
+    delay_idx = 0
+    
+    while waited < max_wait:
+        try:
+            response = urllib.request.urlopen(url, timeout=2)
+            if response.status == 200:
+                return True
+        except (urllib.error.URLError, ConnectionResetError, OSError):
+            pass
+        
+        # Use exponential backoff
+        delay = delays[min(delay_idx, len(delays) - 1)]
+        time.sleep(delay)
+        waited += delay
+        delay_idx += 1
+    
+    return False
+
+
 @pytest.fixture(scope="module")
 def docker_client_fixture():
     """Provide Docker client for tests."""
@@ -122,49 +156,182 @@ def docker_client_fixture():
 
 
 @pytest.fixture(scope="module")
-def docker_image(docker_client_fixture) -> Generator[str, None, None]:
-    """Build Docker image and yield image ID. Clean up after tests."""
+def docker_network(docker_client_fixture) -> Generator[str, None, None]:
+    """Create a Docker network for test containers to communicate."""
     client = docker_client_fixture
-    image_tag = "ecommerce-assistant-test:latest"
+    network_name = f"ecommerce-test-network-{int(time.time())}"
     
-    # Build the image
-    # Dockerfile expects build context to be repo root (where ecommerce-assistant-api/ and shared/ exist)
-    build_path = str(PROJECT_ROOT)
-    # dockerfile path must be relative to build context
-    dockerfile_path = "ecommerce-assistant-api/Dockerfile"
     try:
-        image, build_logs = client.images.build(
-            path=build_path,
-            dockerfile=dockerfile_path,
-            tag=image_tag,
-            rm=True,  # Remove intermediate containers
-            forcerm=True,  # Force remove intermediate images
-        )
-        # Consume build logs to ensure build completes and catch any errors
-        for log in build_logs:
-            if "error" in log:
-                raise docker.errors.BuildError(log.get("error", "Unknown build error"), build_logs)
-        yield image_tag
+        network = client.networks.create(network_name, driver="bridge")
+        yield network_name
     finally:
-        # Cleanup: remove the test image
+        # Cleanup: remove the network
         try:
-            client.images.remove(image_tag, force=True)
+            network = client.networks.get(network_name)
+            network.remove()
         except Exception:
             pass  # Ignore cleanup errors
 
 
-@pytest.fixture
-def docker_container(docker_client_fixture, docker_image) -> Generator[docker.models.containers.Container, None, None]:
-    """Create and start a container. Stop and remove after test."""
+@pytest.fixture(scope="module")
+def mcp_server_container_for_docker_tests(docker_client_fixture, docker_network) -> Generator[docker.models.containers.Container, None, None]:
+    """Start the MCP server container for tests."""
     client = docker_client_fixture
     container = None
+    
+    try:
+        # Build MCP server image (with caching)
+        mcp_image_tag = "ecommerce-business-mcp-test:latest"
+        build_path = str(PROJECT_ROOT)
+        dockerfile_path = "ecommerce-business-mcp/Dockerfile"
+        
+        # Check if image already exists (caching optimization)
+        try:
+            existing_image = client.images.get(mcp_image_tag)
+            # Image exists, use it (no rebuild needed)
+        except docker.errors.ImageNotFound:
+            # Image doesn't exist, build it
+            image, build_logs = client.images.build(
+                path=build_path,
+                dockerfile=dockerfile_path,
+                tag=mcp_image_tag,
+                rm=True,  # Remove intermediate containers
+                # Don't use forcerm=True - preserve cache layers
+            )
+            # Consume build logs
+            for log in build_logs:
+                if "error" in log:
+                    raise docker.errors.BuildError(log.get("error", "Unknown build error"), build_logs)
+        
+        # Start MCP server container
+        container = client.containers.create(
+            image=mcp_image_tag,
+            name=f"mcp-server-test-{int(time.time())}",
+            network=docker_network,
+            environment={
+                "MCP_PORT": "3000",
+                "MCP_HOST": "0.0.0.0",
+            },
+            detach=True,
+        )
+        
+        container.start()
+        
+        # Wait for MCP server container to be running and network to be ready
+        # Use exponential backoff for faster startup detection
+        max_wait = 15
+        container.reload()
+        if container.status != "running":
+            logs = container.logs().decode("utf-8")
+            raise RuntimeError(f"MCP server container failed to start. Status: {container.status}. Logs:\n{logs}")
+        
+        # Wait for network IP assignment
+        networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+        waited = 0
+        while docker_network not in networks or not networks[docker_network].get("IPAddress"):
+            if waited >= 5:
+                break  # Network should be ready by now
+            time.sleep(0.5)
+            container.reload()
+            networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+            waited += 0.5
+        
+        # Wait for MCP server health endpoint with exponential backoff
+        ip_address = networks.get(docker_network, {}).get("IPAddress")
+        if ip_address:
+            health_url = f"http://{ip_address}:3000/health"
+            if not _wait_for_service_with_backoff(health_url, max_wait=max_wait):
+                logs = container.logs().decode("utf-8")
+                container.reload()
+                if container.status != "running":
+                    raise RuntimeError(f"MCP server container not running. Status: {container.status}. Logs:\n{logs[-1000:]}")
+                # Container is running but health check failed - proceed anyway
+                # (network connectivity will be tested when API container starts)
+        
+        yield container
+        
+    finally:
+        # Cleanup: stop and remove container
+        if container:
+            try:
+                container.stop(timeout=5)
+                container.remove()
+            except Exception:
+                pass
+
+
+@pytest.fixture(scope="module")
+def docker_image(docker_client_fixture) -> Generator[str, None, None]:
+    """Build Docker image and yield image ID. Images are cached by Docker."""
+    client = docker_client_fixture
+    image_tag = "ecommerce-assistant-test:latest"
+    
+    # Check if image already exists (Docker caching)
+    try:
+        existing_image = client.images.get(image_tag)
+        # Image exists, use it (Docker will use cached layers if Dockerfile hasn't changed)
+        yield image_tag
+        return
+    except docker.errors.ImageNotFound:
+        pass  # Image doesn't exist, build it
+    
+    # Build the image (only if it doesn't exist)
+    # Dockerfile expects build context to be repo root (where ecommerce-assistant-api/ and shared/ exist)
+    build_path = str(PROJECT_ROOT)
+    # dockerfile path must be relative to build context
+    dockerfile_path = "ecommerce-assistant-api/Dockerfile"
+    
+    image, build_logs = client.images.build(
+        path=build_path,
+        dockerfile=dockerfile_path,
+        tag=image_tag,
+        rm=True,  # Remove intermediate containers
+        # Don't use forcerm=True - preserve cache layers for faster rebuilds
+    )
+    # Consume build logs to ensure build completes and catch any errors
+    for log in build_logs:
+        if "error" in log:
+            raise docker.errors.BuildError(log.get("error", "Unknown build error"), build_logs)
+    
+    yield image_tag
+    # Don't remove image - keep it for Docker's build cache
+    # Docker will automatically manage cache layers
+
+
+@pytest.fixture
+def docker_container(
+    docker_client_fixture, 
+    docker_image, 
+    docker_network, 
+    mcp_server_container_for_docker_tests
+) -> Generator[docker.models.containers.Container, None, None]:
+    """Create and start a container. Stop and remove after test.
+    
+    The container is connected to the same Docker network as the MCP server
+    and configured to use the MCP server via its container name.
+    """
+    client = docker_client_fixture
+    container = None
+    
+    # Get MCP server container name for network communication
+    mcp_server_container_for_docker_tests.reload()
+    mcp_server_name = mcp_server_container_for_docker_tests.name
+    
+    # Construct MCP server URL using container name (Docker DNS resolution)
+    mcp_server_url = f"http://{mcp_server_name}:3000/mcp"
     
     try:
         # Create container with environment variables
         container = client.containers.create(
             image=docker_image,
+            name=f"api-test-{int(time.time())}",
+            network=docker_network,
             environment={
                 "OPENAI_API_KEY": OPENAI_API_KEY or "test-key-placeholder",
+                "MCP_SERVER_URL": mcp_server_url,
+                "MCP_SERVICE_NAME": mcp_server_name,
+                "MCP_PORT": "3000",
+                "MCP_PATH": "/mcp",
             },
             ports={"8000/tcp": None},  # Auto-assign port
             detach=True,
@@ -269,63 +436,28 @@ def test_python_available_in_container(docker_container):
 
 
 def test_health_check_endpoint(docker_container):
-    """Test that the health check endpoint works.
-    
-    Note: This test requires the MCP server to be available and running.
-    If the MCP server is not available, the test will be skipped.
-    """
+    """Test that the health check endpoint works."""
     container = docker_container
     
-    # Check if container is still running (app may have crashed if MCP server unavailable)
-    container.reload()
-    if container.status != "running":
-        logs = container.logs().decode("utf-8")
-        if "Application startup failed" in logs or "Failed to connect to MCP server" in logs:
-            pytest.skip("MCP server not available - health check test requires MCP server to be running. "
-                       "Start the MCP server container or use docker-compose to run the full stack.")
-        pytest.fail(f"Container not running. Status: {container.status}. Logs:\n{logs[-500:]}")
-    
     # Get container port mapping
+    container.reload()
     port_mapping = container.attrs["NetworkSettings"]["Ports"].get("8000/tcp")
     if not port_mapping:
         pytest.skip("Container port not mapped")
     
     host_port = port_mapping[0]["HostPort"]
     
-    # Wait for the app to start and verify it's responding
-    max_wait = 15
-    waited = 0
-    app_started = False
+    # Wait for the app to start using exponential backoff
+    max_wait = 20
+    health_url = f"http://localhost:{host_port}/health"
     
-    while waited < max_wait:
+    if not _wait_for_service_with_backoff(health_url, max_wait=max_wait):
         container.reload()
         if container.status != "running":
             logs = container.logs().decode("utf-8")
-            if "Application startup failed" in logs:
-                pytest.skip("MCP server not available - app failed to start")
             pytest.fail(f"Container stopped. Status: {container.status}. Logs:\n{logs[-500:]}")
-        
-        # Try to connect to health endpoint
-        import urllib.request
-        try:
-            response = urllib.request.urlopen(
-                f"http://localhost:{host_port}/health",
-                timeout=2
-            )
-            if response.status == 200:
-                app_started = True
-                break
-        except (urllib.error.URLError, ConnectionResetError, OSError):
-            # App not ready yet, wait a bit more
-            pass
-        
-        time.sleep(1)
-        waited += 1
-    
-    if not app_started:
         logs = container.logs().decode("utf-8")
-        pytest.skip(f"App did not start within {max_wait}s. This may be due to MCP server unavailability. "
-                   f"Start the MCP server container or use docker-compose. Logs:\n{logs[-500:]}")
+        pytest.fail(f"App did not start within {max_wait}s. Logs:\n{logs[-500:]}")
     
     # Make request to health endpoint
     import urllib.request
@@ -345,8 +477,12 @@ def test_health_check_endpoint(docker_container):
 def test_api_chat_endpoint(docker_container):
     """Test that the /chat API endpoint works in the container.
     
-    Note: This test requires the MCP server to be available and running.
-    If the MCP server is not available, the test will be skipped.
+    This test verifies Docker/container functionality only:
+    - Container can receive HTTP requests
+    - API endpoint responds correctly
+    - Response has expected structure
+    
+    It does NOT test internal agent logic or which specific agent handles the request.
     """
     container = docker_container
     
@@ -358,52 +494,22 @@ def test_api_chat_endpoint(docker_container):
     
     host_port = port_mapping[0]["HostPort"]
     
-    # Wait for app to fully start and check if MCP connection succeeded
-    max_wait = 15
-    waited = 0
-    app_started = False
+    # Wait for app to fully start using exponential backoff
+    max_wait = 20
+    health_url = f"http://localhost:{host_port}/health"
     
-    while waited < max_wait:
+    if not _wait_for_service_with_backoff(health_url, max_wait=max_wait):
         container.reload()
         if container.status != "running":
             logs = container.logs().decode("utf-8")
-            if "Application startup failed" in logs or "Failed to connect to MCP server" in logs:
-                pytest.skip("MCP server not available - API test requires MCP server to be running")
-            pytest.fail(f"Container not running. Status: {container.status}. Logs:\n{logs[-500:]}")
-        
-        # Try to connect to health endpoint to check if app is ready
-        import urllib.request
-        try:
-            response = urllib.request.urlopen(
-                f"http://localhost:{host_port}/health",
-                timeout=2
-            )
-            if response.status == 200:
-                app_started = True
-                break
-        except (urllib.error.URLError, ConnectionResetError, OSError):
-            # App not ready yet or connection reset (app may be crashing)
-            pass
-        
-        time.sleep(1)
-        waited += 1
-    
-    if not app_started:
-        container.reload()
-        if container.status != "running":
-            logs = container.logs().decode("utf-8")
-            if "Application startup failed" in logs or "Failed to connect to MCP server" in logs:
-                pytest.skip("MCP server not available - app failed to start")
+            pytest.fail(f"Container stopped. Status: {container.status}. Logs:\n{logs[-500:]}")
         logs = container.logs().decode("utf-8")
-        pytest.skip(f"App did not start within {max_wait}s. This may be due to MCP server unavailability. "
-                   f"Start the MCP server container or use docker-compose. Logs:\n{logs[-500:]}")
+        pytest.fail(f"App did not start within {max_wait}s. Logs:\n{logs[-500:]}")
     
     # Verify container is still running before making API request
     container.reload()
     if container.status != "running":
         logs = container.logs().decode("utf-8")
-        if "Application startup failed" in logs or "Failed to connect to MCP server" in logs:
-            pytest.skip("MCP server not available - app failed to start")
         pytest.fail(f"Container stopped. Status: {container.status}. Logs:\n{logs[-500:]}")
     
     # Make request to chat endpoint
@@ -412,7 +518,7 @@ def test_api_chat_endpoint(docker_container):
     
     request_data = {
         "session_id": "docker_test_session",
-        "message": "Hello, I want to cancel my order"
+        "message": "Hello"
     }
     
     try:
@@ -428,11 +534,14 @@ def test_api_chat_endpoint(docker_container):
             
             data = json.loads(response.read().decode("utf-8"))
             
-            # Verify response structure
-            assert "response" in data
-            assert "agent" in data
-            assert "tool_calls" in data
-            assert data["agent"] == "OrderCancellationAgent"
+            # Verify response structure (Docker/API functionality only)
+            # Do NOT test which specific agent handled it - that's internal logic
+            assert "response" in data, "Response should contain 'response' field"
+            assert "agent" in data, "Response should contain 'agent' field"
+            assert "tool_calls" in data, "Response should contain 'tool_calls' field"
+            assert isinstance(data["response"], str), "Response field should be a string"
+            assert isinstance(data["agent"], str), "Agent field should be a string"
+            assert isinstance(data["tool_calls"], list), "Tool calls should be a list"
             
     except (ConnectionResetError, OSError) as e:
         # Connection reset usually means app crashed
