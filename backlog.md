@@ -2,16 +2,7 @@
 
 ## Core task
 
-
-- containerisation: Dockerfile
-- docker-compose.yml to package and run the solution
-- readme: Clear instructions on how to build and run the system
-- separation of concerns: agent_base _prepare_tools(self). move to tool registry
-- refactoring architecture. improve separation of concerns: session middleware. pass message history to agent. make agent agnostic of the session cache logic.
-- ensure only orders of the user are accessible. guaranteed "client separation"
-- ToolRegistry.execute_tool error handling
-- simplify generate_response JSON schema additionalProperties handling
-- microservice architecture: separating MCP servers, cache to be reused, 
+- microservice architecture: separating MCP server
 
 - multi-agent architecture: a primary orchestrator delegates tasks to specialized components. separate MCP clients
     - Order Tracking Policy:
@@ -23,20 +14,25 @@
         In the first iteration the RAG agent should return a static answer. Will be implemented later. 
         Keep the knowledge extraction solution simple. Document the prototype stage. Left to be replaced by a proper RAG system later.
 
-
 - architecture diagram
 - revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
 
 
 ## edge cases
 
+- clarify intended behavior is user specifies both product and order id. which one should have precedence?
 - support multiple orders contain the same or similar product. ask the user for selecting one
 
 
 ## Requirements for Production
 
-
-- retry logic
+- microservice architecture: separate caching service. use redis? required for horizontally scaling the agent service
+- separation of concerns: agent_base _prepare_tools(self). move to tool registry
+- refactoring architecture. improve separation of concerns: session middleware. pass message history to agent. make agent agnostic of the session cache logic.
+- ensure only orders of the user are accessible. guaranteed "client separation"
+- ToolRegistry.execute_tool error handling
+- simplify generate_response JSON schema additionalProperties handling
+- stability: retry logic. use library
 - staging concept: testing against a real but not production environment
 - revisiting the order state transitions. full test coverage. testing all possible transitions. clarifications from the domain experts needed.
 - refactor architecture to be scalable
@@ -57,6 +53,7 @@
 
 - flexibility: mount and load the settings files from outside the container image. (or use ENV variables)
 - improve code quality: follow good practices. Zen of Python, DRY-principle, etc.
+- constants instead of "magic strings"
 - dedicated prompt versioning
 - improved naming, e.g. schemas.mcp_tools is too generic
 - config module for paths
@@ -70,22 +67,29 @@
 - Swagger API. from FastAPI
 - agent performance metrics
 - config file (use e.g. pydantic BaseSettings)
-- stability: include instruction to generate schema in prompts?
+- robustness: include instruction to generate schema in prompts?
+- Use `typing.Protocol` for structural subtyping instead of ABC
+- use FastAPI health endpoint in docker compose healtchecks
+
+
+
+## Agent Capabilities
+
+- letting the agent know about the business rules in order to explain them to the user (e.g. expected order ID format)
+- support switching the target order within a session
+- support multi-task inputs
+- support nested task inputs
+- self service functionality: letting the user discover own existing orders
+- identifying an order by a giving a rough order time
+- identifying an order by multiple products (currently only one supported)
 
 
 ## Improvements
 
-- implementing workflows deterministically in code (instead of the prompts)
-- letting the agent know about the business rules in order to explain them to the user (e.g. expected order ID format)
-- support switching the target order within a session
+- robustness: implementing workflows deterministically in code (instead of the prompts). reuse for order tracking and order cancelation
 - support streaming responses
 - more capable and intelligent `find_order_by_product` (semantic search, RAG...)
-- self service functionality. listing the users existing orders
-- identifying an order by a giving a rough order time
-- identifying an order by multiple products (currently only one supported)
-- more advanced Retrieval-Augmented Generation (RAG) system using embeddings. Knowledge base for product knowledge
-- support multi-task inputs
-- support nested task inputs
+- Product Information: Retrieval-Augmented Generation (RAG) system using embeddings. Knowledge base for product knowledge
 - Agent to simulate user interactions. synthetic test generation
 - scalability: consider separating each specialised agent into its own microservice. consider inter agent messaging overhead.
 - additional creative features

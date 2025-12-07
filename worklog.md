@@ -32,8 +32,10 @@ working time:
 07.12:
 
 9:15 containerisation: Dockerfile and docker-compose. documentation. testing
-
-
+10:30 - 10:45 15m break
+10:45 separating MCP into component. refactoring codebase
+12:10 debugging MCP container connectivity. streamable HTTP transport
+13:30 break
 
 
 
