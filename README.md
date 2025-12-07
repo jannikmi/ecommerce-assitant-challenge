@@ -1,17 +1,60 @@
 # Agentic E-commerce Assistant
 
-WIP custom Python agentic system to handle customer service inquiries for an e-commerce platform
+A custom Python agentic system that handles customer service inquiries for an e-commerce platform via natural language. The system uses a multi-agent architecture with an orchestrator and specialized agents to manage order cancellations, tracking, and product information requests.
 
-Disclaimers:
-- the current state of the code is NOT production-ready. see `backlog.md` for remaining todos
-- the content of this repository has been created with the help of coding agents
+**Status**: Work in progress - not production-ready. See [`backlog.md`](./backlog.md) for remaining todos.
 
-## Development Timeline
+## Table of Contents
 
-Detailed timetracking information documenting the development process, including daily activities, breaks, and working hours, can be found in **[worklog.md](./worklog.md)**.
+- [Quick Start](#quick-start)
+- [Prerequisites](#prerequisites)
+- [Architecture](#architecture)
+- [How to Run](#how-to-run)
+- [Project Structure](#project-structure)
+- [API Usage](#api-usage)
+- [Testing](#testing)
+- [Design Decisions](#design-decisions)
+- [Development Timeline](#development-timeline)
 
-**Summary:**
-- **Total working time**: 19:55 hours (net after breaks)
+## Quick Start
+
+### Using Docker Compose (Recommended)
+
+1. **Set up environment variables:**
+   ```bash
+   echo "OPENAI_API_KEY=your-api-key-here" > .env
+   ```
+
+2. **Start all services:**
+   ```bash
+   make docker-up
+   # or: docker compose up -d
+   ```
+
+3. **Verify the service is running:**
+   ```bash
+   curl http://localhost:8000/health
+   ```
+
+4. **Send a test request:**
+   ```bash
+   curl -X POST http://localhost:8000/chat \
+     -H "Content-Type: application/json" \
+     -d '{"session_id": "test-123", "message": "Cancel my order ORD-0001"}'
+   ```
+   
+   Note: `ORD-0001` exists in the mock database and is cancellable (placed 12 hours ago, within the 24-hour cancellation window).
+
+### Using Local Development
+
+See [Local Development](#local-development) section for detailed instructions.
+
+## Prerequisites
+
+- **Python 3.11+** - Required for all components
+- **uv** - Python package manager (install from [astral.sh/uv](https://astral.sh/uv))
+- **Docker & Docker Compose** - For containerized deployment (optional)
+- **OpenAI API Key** - Required for LLM functionality
 
 ## Architecture
 
@@ -19,14 +62,15 @@ Detailed timetracking information documenting the development process, including
 
 For a comprehensive overview of the system architecture, including component interactions, data flows, and design decisions, see **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 
-The architecture diagram shows:
-- Multi-agent system with OrchestratorAgent and specialized agents
-- MCP-based business logic layer
-- State management for multi-turn conversations
-- Tool coordination and workflow enforcement
-- LLM abstraction for easy provider switching
+### Key Components
 
-## Priorisation Rationale
+- **Multi-agent system**: OrchestratorAgent routes requests to specialized agents
+- **MCP-based business logic**: Business operations isolated in separate MCP server
+- **State management**: In-memory conversation state for multi-turn interactions
+- **Tool coordination**: Local tools enforce workflow guarantees and coordinate agents
+- **LLM abstraction**: Modular inference service for easy provider switching
+
+## Prioritization Rationale
 
 - Reach a working E2E prototype as early as possible with minimal scope.
 - Agility: iterate to improve and extend
@@ -163,102 +207,312 @@ Each agent has dedicated input and output Pydantic models that define the struct
 - **Testability**: MCP server can be tested independently
 - **Extensibility**: Easy to add new tools/resources
 
-## How to run the system
+## How to Run
 
-Instructions on how to build and run the system.
+### Running with Docker Compose (Recommended)
 
+Docker Compose orchestrates both the API service and the MCP server:
 
-### Building the Docker Image
-
-Build the Docker image including the :
-
-```bash
-docker build -t ecommerce-assistant .
-```
-
-### Running with Docker
-
-Run the container with required environment variables:
-
-```bash
-docker run -d \
-  -p 8000:8000 \
-  -e OPENAI_API_KEY=your-api-key-here \
-  --name ecommerce-assistant \
-  ecommerce-assistant
-```
-
-### Running with Docker Compose
-
-For local development, use docker-compose:
-
-1. Create a `.env` file with your environment variables:
-   ```
-   OPENAI_API_KEY=your-api-key-here
+1. **Create a `.env` file:**
+   ```bash
+   echo "OPENAI_API_KEY=your-api-key-here" > .env
    ```
    
-   Note: Other settings (model, temperature, etc.) are handled by the Settings classes in the code and have defaults. They can be overridden via environment variables if needed, but are not required.
+   Note: Other settings (model, temperature, etc.) are handled by the Settings classes in the code and have defaults. They can be overridden via environment variables if needed.
 
-2. Start the service:
+2. **Start all services:**
    ```bash
-   docker-compose up -d
+   make docker-up
+   # or: docker compose up -d
    ```
 
-3. View logs:
+3. **View logs:**
    ```bash
-   docker-compose logs -f
+   make docker-logs
+   # or: docker compose logs -f
    ```
 
-4. Stop the service:
+4. **Stop services:**
    ```bash
-   docker-compose down
+   make docker-down
+   # or: docker compose down
    ```
+
+### Local Development
+
+For development without Docker, you need to run both services separately:
+
+#### 1. Start the MCP Server
+
+```bash
+cd ecommerce-business-mcp
+uv sync
+uv run python -m business_mcp.server
+```
+
+The MCP server will start on `http://localhost:3000`.
+
+#### 2. Start the API Server
+
+In a separate terminal:
+
+```bash
+cd ecommerce-assistant-api
+uv sync
+export OPENAI_API_KEY=your-api-key-here
+export MCP_SERVER_URL=http://localhost:3000/mcp
+make run
+# or: uv run python -m assistant_api.server
+```
+
+The API server will start on `http://localhost:8000`.
+
+#### Alternative: Use Make Commands
+
+From the project root:
+
+```bash
+# Install all dependencies
+make install
+
+# Start MCP server (in background or separate terminal)
+cd ecommerce-business-mcp && uv run python -m business_mcp.server &
+
+# Start API server
+cd ecommerce-assistant-api && make run
+```
 
 ### Environment Variables
 
-- `OPENAI_API_KEY` (required) - OpenAI API key for LLM access
+#### Required
+- `OPENAI_API_KEY` - OpenAI API key for LLM access
 
-Other settings are handled by the `Settings` classes in the code (see `src/settings/`) and have sensible defaults.
+#### Optional
+- `MCP_SERVER_URL` - MCP server URL (default: `http://localhost:3000/mcp` for local, `http://mcp-server:3000/mcp` for Docker)
+- Other settings are handled by the `Settings` classes (see `ecommerce-assistant-api/src/assistant_api/settings/`) and have sensible defaults
 
 ### Health Check
 
-The container includes a health check endpoint at `/health`. You can verify the service is running:
+Both services provide health check endpoints:
 
 ```bash
+# API service
 curl http://localhost:8000/health
+
+# MCP server
+curl http://localhost:3000/health
 ```
 
-The Docker health check automatically monitors this endpoint.
+The Docker health checks automatically monitor these endpoints.
 
-## Docker Testing
+## Project Structure
+
+This is a multi-component project with shared code:
+
+```
+ecommerce-assitant-challenge/
+├── ecommerce-assistant-api/     # FastAPI service with agent orchestration
+│   ├── src/assistant_api/
+│   │   ├── agents/              # Agent implementations
+│   │   ├── agent_base/          # Reusable agent framework
+│   │   ├── inference/           # LLM interface abstraction
+│   │   ├── schemas/             # API and agent schemas
+│   │   ├── settings/            # Configuration
+│   │   ├── state/               # Conversation state management
+│   │   └── prompts/             # Agent prompts
+│   └── tests/                   # Comprehensive test suite
+├── ecommerce-business-mcp/      # MCP server with business logic
+│   ├── src/business_mcp/
+│   │   ├── orders.py            # Order business logic
+│   │   ├── products.py          # Product operations
+│   │   └── server.py            # MCP server implementation
+│   └── tests/                   # MCP server tests
+├── shared/                      # Shared schemas and code
+│   └── schemas/                 # Domain models and constants
+└── tests/                       # Root-level integration tests
+```
+
+For detailed component documentation:
+- [API Component README](./ecommerce-assistant-api/README.md)
+- [MCP Server README](./ecommerce-business-mcp/README.md)
+
+## API Usage
+
+### Mock Database Orders
+
+The system uses a mock database with the following sample orders for testing:
+
+- **ORD-0001**: user123, pending, 12 hours ago, contains "Wireless Headphones" and "USB-C Charger" - **CANCELLABLE** (within 24h window)
+- **ORD-0002**: user123, shipped, 2 days ago, contains "Ergonomic Keyboard" - **NOT CANCELLABLE** (outside 24h window)
+- **ORD-0003**: user456, pending, 3 hours ago, contains "Gaming Mouse" - different user
+- **ORD-0004**: user123, delivered, 30 hours ago, contains "Smart Watch" - **NOT CANCELLABLE** (outside 24h window)
+- **ORD-0005**: user123, cancelled, 5 hours ago, contains "Laptop Stand" - **NOT CANCELLABLE** (already cancelled)
+
+Note: The system uses a hardcoded `user_id` of "user123" for all requests. Orders must be placed within 24 hours to be cancellable.
+
+### Endpoint
+
+**POST** `/chat`
+
+### Request Format
+
+```json
+{
+  "session_id": "unique-session-id",
+  "message": "Cancel my order for Wireless Headphones"
+}
+```
+
+### Response Format
+
+```json
+{
+  "response": "I've cancelled your order ORD-0001...",
+  "agent": "OrchestratorAgent",
+  "tool_calls": [
+    {
+      "tool": "trigger_order_cancellation",
+      "arguments": {"order_id": "ORD-0001"}
+    }
+  ],
+  "handover": null
+}
+```
+
+### Example Requests
+
+**Order Cancellation:**
+```bash
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user-123",
+    "message": "I want to cancel order ORD-0001"
+  }'
+```
+
+Note: `ORD-0001` is cancellable (placed 12 hours ago). Orders must be within 24 hours to be cancelled.
+
+**Order Tracking:**
+```bash
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user-123",
+    "message": "Where is my order for the Wireless Headphones?"
+  }'
+```
+
+Note: "Wireless Headphones" is in `ORD-0001` (user123). The system will identify the order by product name.
+
+**Product Information:**
+```bash
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user-123",
+    "message": "Tell me about the Wireless Headphones"
+  }'
+```
+
+Note: "Wireless Headphones" exists in the product catalog and is available in `ORD-0001`.
+
+**Multi-turn Conversation:**
+```bash
+# First message
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user-123",
+    "message": "I bought some Wireless Headphones"
+  }'
+
+# Follow-up (uses same session_id)
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user-123",
+    "message": "Cancel that order"
+  }'
+```
+
+Note: The system maintains conversation context using `session_id`, allowing follow-up messages to reference previous context.
+
+## Testing
+
+### Running Tests
+
+**Run all tests:**
+```bash
+make test
+```
+
+**Run component-specific tests:**
+```bash
+# API component tests
+make test-api
+# or: cd ecommerce-assistant-api && uv run pytest tests/ -v
+
+# MCP component tests
+make test-mcp
+# or: cd ecommerce-business-mcp && uv run pytest tests/ -v
+
+# Root-level tests
+make test-root
+```
+
+**Run specific test categories:**
+```bash
+# Unit tests only
+cd ecommerce-assistant-api && uv run pytest tests/ -v -m "not integration and not docker"
+
+# Integration tests
+cd ecommerce-assistant-api && uv run pytest tests/ -v -m "integration"
+
+# Docker tests
+cd ecommerce-assistant-api && uv run pytest tests/ -v -m "docker"
+```
+
+### Docker Testing
 
 The project includes comprehensive Docker container tests to verify containerization behavior.
 
-### Prerequisites
-
+**Prerequisites:**
 - Docker daemon must be running
 - `OPENAI_API_KEY` environment variable set (for API endpoint tests)
-- `docker` Python package installed (included in dev dependencies)
 
-### Running Docker Tests
-
-Run all Docker tests:
-
+**Run Docker tests:**
 ```bash
-pytest tests/docker/ -v
-```
+# All Docker tests
+uv run pytest tests/docker/ -v
 
-Run only direct Docker tests:
-
-```bash
-pytest tests/docker/test_docker.py -v
-```
-
-Run only Docker Compose tests:
-
-```bash
-pytest tests/docker/test_docker_compose.py -v
+# Specific test files
+uv run pytest tests/docker/test_docker.py -v
+uv run pytest tests/docker/test_docker_compose.py -v
 ```
 
 See the test module docstrings for detailed information about what each test verifies.
 
+### Testing Strategy
+
+- **Structured Output Testing**: Tests rely on structured outputs (Pydantic models) rather than natural language pattern matching
+- **Unit Tests**: Individual components (agents, tools, business logic)
+- **Integration Tests**: Agent interactions, MCP communication
+- **E2E Tests**: Full request/response cycles via `/chat` endpoint
+- **Docker Tests**: Container behavior and service communication
+
+## Development Timeline
+
+Detailed timetracking information documenting the development process, including daily activities, breaks, and working hours, can be found in **[worklog.md](./worklog.md)**.
+
+**Summary:**
+- **Total working time**: 19:55 hours (net after breaks)
+
+## Related Documentation
+
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** - Comprehensive architecture documentation
+- **[initial_scope.md](./initial_scope.md)** - Original requirements and specifications
+- **[worklog.md](./worklog.md)** - Development timeline and time tracking
+- **[backlog.md](./backlog.md)** - Remaining todos and future improvements
+- **[ecommerce-assistant-api/README.md](./ecommerce-assistant-api/README.md)** - API component details
+- **[ecommerce-business-mcp/README.md](./ecommerce-business-mcp/README.md)** - MCP server details
