@@ -14,7 +14,9 @@ from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
 from assistant_api.agents.order_cancellation_agent import create_order_cancellation_agent
 from assistant_api.agents.order_identification_agent import create_order_identification_agent
-from assistant_api.schemas.order_identification import OrderIdentificationResponse
+from assistant_api.agents.orchestrator_agent import create_orchestrator_agent
+from assistant_api.rag.service import RAGService
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +25,8 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Lifespan context manager for FastAPI app startup and shutdown.
     
-    Initializes both OrderIdentificationAgent and OrderCancellationAgent instances,
-    starts their MCP tool registries, and stores them in app state. On shutdown,
+    Initializes all agents (OrderIdentificationAgent, OrderCancellationAgent, OrchestratorAgent),
+    RAGService, starts their MCP tool registries, and stores them in app state. On shutdown,
     gracefully stops all tool registries.
     
     Args:
@@ -37,27 +39,67 @@ async def lifespan(app: FastAPI):
         Exception: If agent initialization fails, the exception is logged and re-raised
         to prevent the application from starting in an invalid state.
     """
-    # Startup: Initialize both agent instances
-    logger.info("Initializing agents and LLM client...")
+    # Startup: Initialize all agents and services
+    logger.info("Initializing agents, services, and LLM client...")
     identification_agent = None
     cancellation_agent = None
+    orchestrator_agent = None
+    rag_service = None
     try:
         llm_settings = LLMSettings()
         llm = OpenAIClient(llm_settings)
         
-        # Create both agents
+        # Create identification and cancellation agents (used by orchestrator tools)
         identification_agent = create_order_identification_agent(llm)
         cancellation_agent = create_order_cancellation_agent(llm)
         
-        # Start the tool registries to connect to MCP server
-        logger.info("Starting MCP tool registries...")
+        # Start their tool registries to connect to MCP server
+        logger.info("Starting MCP tool registries for identification and cancellation agents...")
         await identification_agent.tool_registry.start()
         await cancellation_agent.tool_registry.start()
         
-        # Store both agents in app state
+        # Create RAGService for product information
+        logger.info("Initializing RAGService...")
+        from assistant_api.agent_base.tools import ToolRegistry as RAGToolRegistry
+        rag_tool_registry = RAGToolRegistry()
+        
+        # Register MCP server for RAGService
+        import os
+        mcp_server_url = os.getenv("MCP_SERVER_URL")
+        if not mcp_server_url:
+            mcp_service_name = os.getenv("MCP_SERVICE_NAME", "ecommerce-business-mcp")
+            mcp_port = os.getenv("MCP_PORT", "3000")
+            mcp_path = os.getenv("MCP_PATH", "/mcp")
+            mcp_server_url = f"http://{mcp_service_name}:{mcp_port}{mcp_path}"
+        
+        rag_tool_registry.register_mcp_server(mcp_server_url)
+        await rag_tool_registry.start()
+        
+        product_info_prompt_path = Path(__file__).parent.parent / "prompts" / "product_information.txt"
+        rag_service = RAGService(
+            llm=llm,
+            tool_registry=rag_tool_registry,
+            prompt_template_path=product_info_prompt_path
+        )
+        
+        # Create orchestrator agent with all dependencies
+        logger.info("Creating orchestrator agent...")
+        orchestrator_agent = create_orchestrator_agent(
+            llm=llm,
+            identification_agent=identification_agent,
+            cancellation_agent=cancellation_agent,
+            rag_service=rag_service
+        )
+        
+        # Start orchestrator agent's tool registry (includes MCP server for tracking)
+        await orchestrator_agent.tool_registry.start()
+        
+        # Store all agents and services in app state
         app.state.identification_agent = identification_agent
         app.state.cancellation_agent = cancellation_agent
-        logger.info("Agents initialized successfully")
+        app.state.orchestrator_agent = orchestrator_agent
+        app.state.rag_service = rag_service
+        logger.info("All agents and services initialized successfully")
     except Exception as e:
         logger.error(f"Failed to initialize agents: {e}", exc_info=True)
         raise
@@ -66,6 +108,12 @@ async def lifespan(app: FastAPI):
     
     # Shutdown: Cleanup MCP connections
     logger.info("Shutting down...")
+    if orchestrator_agent:
+        try:
+            await orchestrator_agent.tool_registry.stop()
+            logger.info("Orchestrator agent tool registry stopped")
+        except Exception as e:
+            logger.warning(f"Error stopping orchestrator agent tool registry: {e}", exc_info=True)
     if identification_agent:
         try:
             await identification_agent.tool_registry.stop()
@@ -78,6 +126,12 @@ async def lifespan(app: FastAPI):
             logger.info("Cancellation agent tool registry stopped")
         except Exception as e:
             logger.warning(f"Error stopping cancellation agent tool registry: {e}", exc_info=True)
+    if rag_service:
+        try:
+            await rag_service.tool_registry.stop()
+            logger.info("RAG service tool registry stopped")
+        except Exception as e:
+            logger.warning(f"Error stopping RAG service tool registry: {e}", exc_info=True)
 
 
 app = FastAPI(
@@ -164,12 +218,10 @@ def _transform_agent_response(
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResponse:
-    """Handle chat requests and route to appropriate agents.
+    """Handle chat requests via the orchestrator agent.
     
-    The workflow:
-    1. First calls OrderIdentificationAgent to identify the order
-    2. If identification succeeds (status="success" and order_id present), calls OrderCancellationAgent
-    3. If identification needs info or fails, returns identification response
+    The orchestrator agent classifies user intent and coordinates actions through
+    high-level tools that enforce correct workflows (e.g., automatic order identification).
     
     Args:
         request: ChatRequest containing session_id and message
@@ -182,78 +234,40 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
         HTTPException: For various error conditions
     """
     try:
-        # Retrieve agent instances from app state
-        if not hasattr(http_request.app.state, "identification_agent") or not hasattr(http_request.app.state, "cancellation_agent"):
-            logger.error("Agents not initialized in app state")
+        # Retrieve orchestrator agent from app state
+        if not hasattr(http_request.app.state, "orchestrator_agent"):
+            logger.error("Orchestrator agent not initialized in app state")
             raise HTTPException(
                 status_code=500,
-                detail="Agents not initialized. Server may still be starting up."
+                detail="Orchestrator agent not initialized. Server may still be starting up."
             )
         
-        identification_agent: Agent = http_request.app.state.identification_agent
-        cancellation_agent: Agent = http_request.app.state.cancellation_agent
+        orchestrator_agent: Agent = http_request.app.state.orchestrator_agent
         
         logger.info(f"Processing chat request for session_id={request.session_id}")
         
-        # Step 1: Call OrderIdentificationAgent first
-        # Pass default user_id (hardcoded per requirements) as structured input
-        from assistant_api.schemas.order_identification import OrderIdentificationInput
-        identification_input = OrderIdentificationInput(user_id="user123")
+        # Call orchestrator agent with user_id as structured input
+        from assistant_api.schemas.orchestrator import OrchestratorInput
+        orchestrator_input = OrchestratorInput(user_id="user123")  # Hardcoded per requirements
         
-        identification_response = await identification_agent.run(
+        orchestrator_response = await orchestrator_agent.run(
             session_id=request.session_id,
             task_input=request.message,
-            structured_input=identification_input
+            structured_input=orchestrator_input
         )
         
-        identification_data: OrderIdentificationResponse = identification_response.response_data
+        # Transform to API response format
+        chat_response = _transform_agent_response(
+            orchestrator_response,
+            orchestrator_response.agent_name
+        )
         
-        # Step 2: Check identification result
-        if identification_data.status == "success" and identification_data.order_id:
-            # Order identified successfully - proceed to cancellation
-            logger.info(f"Order identified: {identification_data.order_id}, proceeding to cancellation")
-            
-            # Call OrderCancellationAgent with order_id as structured input
-            from assistant_api.schemas.order_cancellation import OrderCancellationInput
-            cancellation_input = OrderCancellationInput(order_id=identification_data.order_id)
-            
-            cancellation_response = await cancellation_agent.run(
-                session_id=request.session_id,
-                task_input=request.message,  # Pass original message for context
-                structured_input=cancellation_input
-            )
-            
-            # Combine tool calls from both agents
-            combined_tool_calls = identification_response.tool_calls + cancellation_response.tool_calls
-            
-            # Transform to API response format with handover info
-            chat_response = _transform_agent_response(
-                cancellation_response,
-                cancellation_response.agent_name,
-                handover="OrderIdentificationAgent → OrderCancellationAgent",
-                combined_tool_calls=combined_tool_calls
-            )
-            
-            logger.info(
-                f"Successfully processed request for session_id={request.session_id}, "
-                f"order_id={identification_data.order_id}, "
-                f"handover=OrderIdentificationAgent → OrderCancellationAgent"
-            )
-            
-            return chat_response
-        else:
-            # Identification needs more info or failed - return identification response
-            logger.info(
-                f"Order identification status: {identification_data.status} "
-                f"for session_id={request.session_id}"
-            )
-            
-            chat_response = _transform_agent_response(
-                identification_response,
-                identification_response.agent_name
-            )
-            
-            return chat_response
+        logger.info(
+            f"Successfully processed request for session_id={request.session_id}, "
+            f"agent={orchestrator_response.agent_name}"
+        )
+        
+        return chat_response
         
     except LLMError as e:
         logger.error(f"LLM error: {e}", exc_info=True)

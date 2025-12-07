@@ -8,7 +8,7 @@ We use ONLY the official SDK: https://github.com/modelcontextprotocol/python-sdk
 import asyncio
 import logging
 import os
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Callable, Tuple
 from contextlib import AsyncExitStack
 
 # Official MCP Python SDK imports
@@ -308,16 +308,19 @@ class MCPClientBinding:
 
 class ToolRegistry:
     """
-    Registry for managing MCP tool bindings.
+    Registry for managing MCP tool bindings and local tools.
     
     Provides efficient tool execution with caching and proper error handling.
-    Supports both tools and resources (converted to tools for OpenAI compatibility).
+    Supports both tools and resources (converted to tools for OpenAI compatibility),
+    as well as local Python functions registered as tools.
     """
     def __init__(self):
         self.bindings: List[MCPClientBinding] = []
         # Cache tool name to binding mapping for efficient lookups
         self._tool_to_binding: Dict[str, MCPClientBinding] = {}
         self._cache_valid = False
+        # Local tools: name -> (async_function, schema_dict)
+        self._local_tools: Dict[str, Tuple[Callable, Dict[str, Any]]] = {}
 
     def register_mcp_server(self, server_url: str):
         """Registers an MCP server by URL."""
@@ -325,6 +328,34 @@ class ToolRegistry:
         self.bindings.append(binding)
         # Invalidate cache when new server is registered
         self._cache_valid = False
+    
+    def register_local_tool(self, name: str, func: Callable, schema: Dict[str, Any]):
+        """Registers a local Python function as a tool.
+        
+        Local tools are Python functions that can be called directly without MCP.
+        They are useful for orchestrator tools that coordinate multiple agents/services.
+        
+        Args:
+            name: Name of the tool (must be unique)
+            func: Async function to execute when tool is called
+            schema: Tool schema in OpenAI format (dict with "function" key containing
+                   "name", "description", and "parameters")
+        
+        Raises:
+            ValueError: If tool name already exists
+        """
+        if name in self._local_tools:
+            raise ValueError(f"Local tool {name} is already registered")
+        
+        # Validate schema structure
+        if "function" not in schema:
+            raise ValueError(f"Tool schema for {name} must have 'function' key")
+        
+        if schema["function"].get("name") != name:
+            raise ValueError(f"Tool schema name '{schema['function'].get('name')}' does not match tool name '{name}'")
+        
+        self._local_tools[name] = (func, schema)
+        logger.info(f"Registered local tool: {name}")
 
     async def start(self):
         """Starts all MCP clients."""
@@ -365,10 +396,11 @@ class ToolRegistry:
         """Aggregates all tools and resources from registered servers.
         
         Resources are automatically converted to tools for OpenAI compatibility.
+        Local tools (Python functions) are also included.
         Internal metadata fields are removed before returning.
         
         Returns:
-            List of all tools (including resource-based tools) in OpenAI format,
+            List of all tools (including resource-based tools and local tools) in OpenAI format,
             with internal metadata fields removed.
         """
         if not self._cache_valid:
@@ -376,6 +408,18 @@ class ToolRegistry:
         
         all_tools = []
         seen_tools = set()
+        
+        # First, add local tools
+        for tool_name, (func, schema) in self._local_tools.items():
+            # Create a clean copy of the schema
+            clean_tool = {
+                "type": schema.get("type", "function"),
+                "function": schema["function"].copy()
+            }
+            all_tools.append(clean_tool)
+            seen_tools.add(tool_name)
+        
+        # Then, add MCP tools and resources
         for binding in self.bindings:
             try:
                 tools = await binding.get_all_tools_and_resources(use_cache=True)
@@ -402,6 +446,7 @@ class ToolRegistry:
     async def execute_tool(self, name: str, arguments: Dict[str, Any]) -> Any:
         """Executes a tool by name, searching through registered servers.
         
+        Checks local tools first, then MCP tools.
         Uses cached tool-to-binding mapping for efficient lookups.
         Handles both regular tools and resource-based tools.
         
@@ -415,6 +460,17 @@ class ToolRegistry:
         Raises:
             ToolError: If tool is not found or execution fails.
         """
+        # Check local tools first
+        if name in self._local_tools:
+            func, schema = self._local_tools[name]
+            try:
+                logger.debug(f"Executing local tool: {name}")
+                result = await func(**arguments)
+                return result
+            except Exception as e:
+                logger.error(f"Failed to execute local tool {name}: {e}", exc_info=True)
+                raise ToolError(f"Failed to execute local tool {name}: {e}")
+        
         # Refresh cache if invalid
         if not self._cache_valid:
             await self._refresh_cache()

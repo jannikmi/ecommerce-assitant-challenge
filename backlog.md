@@ -14,6 +14,7 @@
         Keep the knowledge extraction solution simple. Document the prototype stage. Left to be replaced by a proper RAG system later.
 
 - architecture diagram
+- revisit order id validation. test using pydantic validator surfacing any validation error to the user
 - revisit core logic and all test cases. verify intended behavior. move mock db content to tests to control exact state management and expected results.
 
 

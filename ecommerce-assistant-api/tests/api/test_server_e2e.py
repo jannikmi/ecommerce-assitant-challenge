@@ -11,6 +11,11 @@ from assistant_api.server import app
 from assistant_api.inference.openai_client import OpenAIClient
 from assistant_api.settings.llm import LLMSettings
 from assistant_api.agents.order_cancellation_agent import create_order_cancellation_agent
+from assistant_api.agents.order_identification_agent import create_order_identification_agent
+from assistant_api.agents.orchestrator_agent import create_orchestrator_agent
+from assistant_api.rag.service import RAGService
+from pathlib import Path
+from assistant_api.agent_base.tools import ToolRegistry
 
 # Check if OPENAI_API_KEY is available
 env = Env()
@@ -22,30 +27,74 @@ skip_if_no_api_key = pytest.mark.skipif(
 
 
 @pytest.fixture
-async def real_agent():
-    """Create a real OrderCancellationAgent instance with MCP server connection."""
+async def orchestrator_agent_setup():
+    """Create orchestrator agent and all dependencies for E2E testing."""
     llm_settings = LLMSettings()
     llm = OpenAIClient(llm_settings)
-    agent = create_order_cancellation_agent(llm)
     
-    # Start the tool registry to connect to MCP server
-    await agent.tool_registry.start()
+    # Create identification and cancellation agents (used by orchestrator tools)
+    identification_agent = create_order_identification_agent(llm)
+    cancellation_agent = create_order_cancellation_agent(llm)
     
-    yield agent
+    await identification_agent.tool_registry.start()
+    await cancellation_agent.tool_registry.start()
+    
+    # Create RAGService
+    rag_tool_registry = ToolRegistry()
+    import os
+    mcp_server_url = os.getenv("MCP_SERVER_URL")
+    if not mcp_server_url:
+        mcp_service_name = os.getenv("MCP_SERVICE_NAME", "ecommerce-business-mcp")
+        mcp_port = os.getenv("MCP_PORT", "3000")
+        mcp_path = os.getenv("MCP_PATH", "/mcp")
+        mcp_server_url = f"http://{mcp_service_name}:{mcp_port}{mcp_path}"
+    
+    rag_tool_registry.register_mcp_server(mcp_server_url)
+    await rag_tool_registry.start()
+    
+    product_info_prompt_path = Path(__file__).parent.parent.parent / "src" / "assistant_api" / "prompts" / "product_information.txt"
+    rag_service = RAGService(
+        llm=llm,
+        tool_registry=rag_tool_registry,
+        prompt_template_path=product_info_prompt_path
+    )
+    
+    # Create orchestrator agent
+    orchestrator_agent = create_orchestrator_agent(
+        llm=llm,
+        identification_agent=identification_agent,
+        cancellation_agent=cancellation_agent,
+        rag_service=rag_service
+    )
+    
+    await orchestrator_agent.tool_registry.start()
+    
+    yield {
+        "orchestrator_agent": orchestrator_agent,
+        "identification_agent": identification_agent,
+        "cancellation_agent": cancellation_agent,
+        "rag_service": rag_service,
+    }
     
     # Cleanup
     try:
-        await agent.tool_registry.stop()
+        await orchestrator_agent.tool_registry.stop()
+        await identification_agent.tool_registry.stop()
+        await cancellation_agent.tool_registry.stop()
+        await rag_tool_registry.stop()
     except Exception:
         # Ignore cleanup errors
         pass
 
 
 @pytest.fixture
-async def client_with_real_agent(real_agent):
-    """Create an async test client with a real agent in app state."""
-    # Set the real agent in app state
-    app.state.agent = real_agent
+async def client_with_real_agent(orchestrator_agent_setup):
+    """Create an async test client with orchestrator agent in app state."""
+    # Set the orchestrator agent and dependencies in app state (matching server setup)
+    app.state.orchestrator_agent = orchestrator_agent_setup["orchestrator_agent"]
+    app.state.identification_agent = orchestrator_agent_setup["identification_agent"]
+    app.state.cancellation_agent = orchestrator_agent_setup["cancellation_agent"]
+    app.state.rag_service = orchestrator_agent_setup["rag_service"]
     
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -82,8 +131,8 @@ async def test_chat_endpoint_e2e_simple_request(client_with_real_agent):
     assert "tool_calls" in data
     assert "handover" in data
     
-    # Verify agent name
-    assert data["agent"] == "OrderCancellationAgent"
+    # Verify agent name (should be OrchestratorAgent now)
+    assert data["agent"] == "OrchestratorAgent"
     
     # Verify response contains a message (agent should ask for order ID)
     assert isinstance(data["response"], str)
