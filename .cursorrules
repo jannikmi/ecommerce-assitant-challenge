@@ -43,6 +43,13 @@
 - Structured outputs with Pydantic
 - Use OpenAI structured output and tool calling
 
+**Prompting Instructions:**
+
+Follow these instructions when generating prompts for LLM calls:
+
+- Do not include details about the available tools like names and required parameters - these informations will be available through the MCP tools
+- Do not include details about the current code logic - avoid coupling prompt information with code functionality
+
 **Technology:**
 - Python only
 - uv for dependencies
@@ -390,6 +397,9 @@ Workflow: Make changes → Run tests → Fix failures → Verify pass → Comple
 - Use `_` prefix for private attributes/methods
 - Maximum line length: 100 characters
 - **Always apply DRY principle** - extract common logic, use helper functions, refactor duplicates
+- **Avoid magic strings and magic numbers** - always introduce and reuse global constants, e.g., for identifiers. Use `Final` type annotations
+  - Example: `CANCELATION_AGENT: Final[str] = "OrderCancellationAgent"`
+  - Import `Final` from `typing`: `from typing import Final`
 
 ### Error Handling
 
