@@ -22,10 +22,6 @@ The following product information has been retrieved based on the user's query:
 
 {{product_information}}
 
-## User Query
-
-The user is asking: {{user_query}}
-
 ## Response Guidelines
 
 1. **Answer the user's question** using the product information provided above
