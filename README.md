@@ -2,6 +2,8 @@
 
 A custom Python agentic system that handles customer service inquiries for an e-commerce platform via natural language. The system uses a multi-agent architecture with an orchestrator and specialized agents to manage order cancellations, tracking, and product information requests.
 
+**Disclaimer**: The code in this repository has been created using coding agents.
+
 **Status**: Work in progress - not production-ready. See [`backlog.md`](./backlog.md) for remaining todos.
 
 ## Table of Contents
