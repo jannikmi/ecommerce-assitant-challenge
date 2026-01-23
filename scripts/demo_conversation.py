@@ -355,7 +355,6 @@ def main() -> None:
         conversation_messages = [
             "Hello, I'd like to cancel my order",
             "My order ID is ORD-0001",
-            "What's the status of my order?",
         ]
         
         # Use context manager to ensure Docker resources are properly initialized and cleaned up
